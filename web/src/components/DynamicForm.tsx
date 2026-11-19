@@ -1,30 +1,39 @@
-﻿import { DynamicField } from './DynamicField'
+import { DynamicField } from './DynamicField'
 import { ListField } from './ListField'
 import { OptionsField } from './OptionsField'
 import { TextField } from './TextField'
-import type { FormConfig } from '../types/formConfig'
+import type { FormConfig, DynamicFieldConfig } from '../types/formConfig'
 import type { FormValues } from '../types/formRecord'
 
 interface DynamicFormProps {
   config: FormConfig
   values: FormValues
+  visibleDynamicFields: DynamicFieldConfig[]
   isStatic: boolean
   saving: boolean
+  loadingDependencies: boolean
   onChange: (key: string, value: string) => void
   onSubmit: () => void
 }
 
-export function DynamicForm({ config, values, isStatic, saving, onChange, onSubmit }: DynamicFormProps) {
-  // Static fields are always Name, Category and Priority, rendered directly (not looped from config).
-  const nameField = config.fields.find((f) => f.key === 'name')
-  const categoryField = config.fields.find((f) => f.key === 'category')
-  const priorityField = config.fields.find((f) => f.key === 'priority')
+export function DynamicForm({
+  config,
+  values,
+  visibleDynamicFields,
+  isStatic,
+  saving,
+  loadingDependencies,
+  onChange,
+  onSubmit,
+}: DynamicFormProps) {
+  const nameField = config.fields.find((field) => field.key === 'name')
+  const categoryField = config.fields.find((field) => field.key === 'category')
+  const priorityField = config.fields.find((field) => field.key === 'priority')
 
   return (
-    // The browser runs native `required` validation first; onSubmit only fires when the form is valid.
     <form
-      onSubmit={(e) => {
-        e.preventDefault()
+      onSubmit={(event) => {
+        event.preventDefault()
         onSubmit()
       }}
     >
@@ -32,14 +41,25 @@ export function DynamicForm({ config, values, isStatic, saving, onChange, onSubm
       {categoryField && <ListField field={categoryField} value={values.category ?? ''} onChange={onChange} />}
       {priorityField && <OptionsField field={priorityField} value={values.priority ?? ''} onChange={onChange} />}
 
-      {/* Dynamic fields are generated entirely from config.dynamicFields; hidden in static mode. */}
-      {!isStatic &&
-        config.dynamicFields.map((field) => (
-          <DynamicField key={field.label} field={field} value={values[field.label] ?? ''} onChange={onChange} />
-        ))}
+      {!isStatic && (
+        <section aria-label="Conditional fields">
+          {loadingDependencies && <p role="status">Updating applicable fields...</p>}
+          {!loadingDependencies && visibleDynamicFields.length === 0 && (
+            <p className="muted">No additional fields apply to the current selections.</p>
+          )}
+          {!loadingDependencies && visibleDynamicFields.map((field) => (
+            <DynamicField
+              key={field.id}
+              field={field}
+              value={values[field.label] ?? ''}
+              onChange={onChange}
+            />
+          ))}
+        </section>
+      )}
 
-      <button type="submit" disabled={saving} aria-busy={saving}>
-        {saving ? 'Saving...' : 'Save'}
+      <button type="submit" disabled={saving || loadingDependencies} aria-busy={saving || loadingDependencies}>
+        {saving ? 'Saving...' : loadingDependencies ? 'Updating fields...' : 'Save'}
       </button>
     </form>
   )

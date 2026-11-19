@@ -1,4 +1,4 @@
-﻿import type { ChangeEvent, ReactNode } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type { DynamicFieldConfig } from '../types/formConfig'
 
 export interface DynamicFieldProps {
@@ -7,23 +7,95 @@ export interface DynamicFieldProps {
   onChange: (label: string, value: string) => void
 }
 
-// Renders one entry from a record's `dynamicFields` array. `type` selects the input; for
-// `type: "input"` the `format` decides whether it behaves as a time (seconds included) or
-// plain text. Field types not recognised here are skipped instead of crashing the form.
 export function DynamicField({ field, value, onChange }: DynamicFieldProps) {
-  const handleChange = (e: ChangeEvent<HTMLInputElement>) => onChange(field.label, e.target.value)
+  const handleInputChange = (event: ChangeEvent<HTMLInputElement>) =>
+    onChange(field.label, event.currentTarget.value)
 
   let input: ReactNode
-  switch (field.type) {
-    case 'Calander':
-      input = <input id={field.label} type="date" value={value} required={field.required} onChange={handleChange} />
+  const type = field.type.toLowerCase()
+
+  switch (type) {
+    case 'calendar':
+    case 'calander':
+    case 'date':
+      input = (
+        <input id={field.label} type="date" value={value} required={field.required} onChange={handleInputChange} />
+      )
+      break
+    case 'time':
+      input = (
+        <input id={field.label} type="time" step="1" value={value} required={field.required} onChange={handleInputChange} />
+      )
       break
     case 'input':
+    case 'text':
       input = isTimeFormat(field.format) ? (
-        // step="1" keeps seconds editable; without it the time picker drops them.
-        <input id={field.label} type="time" step="1" value={value} required={field.required} onChange={handleChange} />
+        <input id={field.label} type="time" step="1" value={value} required={field.required} onChange={handleInputChange} />
       ) : (
-        <input id={field.label} type="text" value={value} required={field.required} onChange={handleChange} />
+        <input id={field.label} type="text" value={value} required={field.required} onChange={handleInputChange} />
+      )
+      break
+    case 'number':
+      input = (
+        <input id={field.label} type="number" value={value} required={field.required} onChange={handleInputChange} />
+      )
+      break
+    case 'textarea':
+      input = (
+        <textarea
+          id={field.label}
+          value={value}
+          required={field.required}
+          onChange={(event) => onChange(field.label, event.currentTarget.value)}
+        />
+      )
+      break
+    case 'list':
+    case 'dropdown':
+      input = (
+        <select
+          id={field.label}
+          value={value}
+          required={field.required}
+          onChange={(event) => onChange(field.label, event.currentTarget.value)}
+        >
+          <option value="">Select...</option>
+          {(field.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+        </select>
+      )
+      break
+    case 'options':
+    case 'radio':
+      input = (
+        <fieldset className="dynamic-options">
+          <legend>{field.title}</legend>
+          {(field.options ?? []).map((option) => (
+            <label key={option} className="radio">
+              <input
+                type="radio"
+                name={field.label}
+                value={option}
+                checked={value === option}
+                required={field.required}
+                onChange={handleInputChange}
+              />
+              {option}
+            </label>
+          ))}
+        </fieldset>
+      )
+      break
+    case 'checkbox':
+      input = (
+        <label className="radio">
+          <input
+            id={field.label}
+            type="checkbox"
+            checked={value === 'true'}
+            onChange={(event) => onChange(field.label, String(event.currentTarget.checked))}
+          />
+          {field.title}
+        </label>
       )
       break
     default:
@@ -32,7 +104,9 @@ export function DynamicField({ field, value, onChange }: DynamicFieldProps) {
 
   return (
     <div className="field">
-      <label htmlFor={field.label}>{field.title}</label>
+      {type !== 'options' && type !== 'radio' && type !== 'checkbox' && (
+        <label htmlFor={field.label}>{field.title}</label>
+      )}
       {input}
     </div>
   )
