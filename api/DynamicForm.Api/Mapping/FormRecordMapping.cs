@@ -1,13 +1,12 @@
-﻿using DynamicForm.Api.Dtos;
+using DynamicForm.Api.Dtos;
 using DynamicForm.Api.Models;
 
 namespace DynamicForm.Api.Mapping;
 
 internal static class FormRecordMapping
 {
-    // `definitions` is the tenant's full set of configured dynamic fields (ordered); every
-    // definition is represented in the response even if this record has no value for it yet
-    // (e.g. a field added after the record was first saved), with `value: null`.
+    // Return every tenant-owned dynamic value, including currently hidden fields.
+    // The frontend needs these values to restore a field if it becomes visible again.
     public static FormRecordDto ToDto(this FormRecord record, IReadOnlyList<DynamicFieldDefinition> definitions) => new(
         record.Name,
         record.Category,
@@ -20,38 +19,38 @@ internal static class FormRecordMapping
                 definition.Format))
             .ToList());
 
-    // Static fields are always written. Dynamic fields are only written in dynamic mode
-    // (includeExpiry); static-mode saves leave stored dynamic values untouched. Only labels that
-    // match one of this tenant's own definitions are applied - an unknown or foreign-tenant label
-    // in the request body is ignored rather than trusted.
+    // Only applicable fields are accepted in dynamic mode. Hidden values are left untouched.
     public static void ApplyTo(
         this SaveRecordDto dto,
         FormRecord record,
         int tenantId,
-        IReadOnlyList<DynamicFieldDefinition> definitions,
-        bool includeExpiry)
+        IReadOnlyList<DynamicFieldDefinition> applicableDefinitions,
+        bool includeDynamicFields)
     {
         record.Name = dto.Name;
         record.Category = dto.Category;
         record.Priority = dto.Priority;
 
-        if (!includeExpiry)
-        {
+        if (!includeDynamicFields)
             return;
-        }
 
         foreach (var field in dto.DynamicFields ?? [])
         {
-            var definition = definitions.FirstOrDefault(d => d.Label == field.Label);
+            var definition = applicableDefinitions.FirstOrDefault(d =>
+                string.Equals(d.Label, field.Label, StringComparison.Ordinal));
             if (definition is null)
-            {
                 continue;
-            }
 
-            var value = record.DynamicFieldValues.FirstOrDefault(v => v.DynamicFieldDefinitionId == definition.Id);
+            var value = record.DynamicFieldValues.FirstOrDefault(v =>
+                v.DynamicFieldDefinitionId == definition.Id);
+
             if (value is null)
             {
-                value = new DynamicFieldValue { DynamicFieldDefinitionId = definition.Id, TenantId = tenantId };
+                value = new DynamicFieldValue
+                {
+                    DynamicFieldDefinitionId = definition.Id,
+                    TenantId = tenantId
+                };
                 record.DynamicFieldValues.Add(value);
             }
 

@@ -1,11 +1,13 @@
-﻿namespace DynamicForm.Api.Dtos;
+namespace DynamicForm.Api.Dtos;
 
-// One entry of GET /api/config's "dynamicFields" array - sourced from DynamicFieldDefinition rows
-// instead of form-config.json.
+// One field configuration returned by GET /api/config or the dependent-fields endpoint.
 public sealed record DynamicFieldDefinitionDto(
+    int Id,
     string Label,
     string Title,
     string Type,
     string Format,
     bool Required,
-    string? Default);
+    string? Default,
+    List<string>? Options,
+    int DisplayOrder);

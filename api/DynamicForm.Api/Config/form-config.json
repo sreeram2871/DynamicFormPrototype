@@ -1,4 +1,5 @@
-﻿{
+{
+  "controllingFields": ["category", "priority"],
   "fields": [
     { "key": "name", "label": "Name", "type": "text", "required": true, "default": "" },
     { "key": "category", "label": "Category", "type": "list", "required": true, "default": "General", "options": ["General", "Finance", "Operations"] },
