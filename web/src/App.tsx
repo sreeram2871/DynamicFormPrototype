@@ -5,7 +5,6 @@ import { buildInitialValues, toSavePayload } from './formValues'
 import type { FormConfig, DynamicFieldConfig } from './types/formConfig'
 import type { FormValues } from './types/formRecord'
 
-// Only the exact value "false" means dynamic mode; a missing or any other value is static.
 const isStatic = new URLSearchParams(window.location.search).get('static') !== 'false'
 
 interface Notice {
@@ -45,9 +44,7 @@ function App() {
     setNotice(null)
     try {
       const fields = await resolveVisibleFields(currentConfig, currentValues)
-      if (requestId === dependencyRequestRef.current) {
-        setVisibleDynamicFields(fields)
-      }
+      if (requestId === dependencyRequestRef.current) setVisibleDynamicFields(fields)
     } catch (e) {
       if (requestId === dependencyRequestRef.current) {
         setVisibleDynamicFields([])
@@ -75,8 +72,21 @@ function App() {
         setConfig(loadedConfig)
 
         if (!isStatic) {
-          const fields = await resolveVisibleFields(loadedConfig, initialValues)
-          if (!cancelled) setVisibleDynamicFields(fields)
+          const requestId = ++dependencyRequestRef.current
+          setLoadingDependencies(true)
+          try {
+            const fields = await resolveVisibleFields(loadedConfig, initialValues)
+            if (!cancelled && requestId === dependencyRequestRef.current) setVisibleDynamicFields(fields)
+          } catch (e) {
+            if (!cancelled && requestId === dependencyRequestRef.current) {
+              setNotice({
+                kind: 'error',
+                text: e instanceof Error ? e.message : 'Loading dependent fields failed.',
+              })
+            }
+          } finally {
+            if (!cancelled && requestId === dependencyRequestRef.current) setLoadingDependencies(false)
+          }
         }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Something went wrong.')
@@ -109,8 +119,7 @@ function App() {
     setSaving(true)
     setNotice(null)
     try {
-      const payload = toSavePayload(values, visibleDynamicFields)
-      const saved = await saveRecord(payload, isStatic)
+      const saved = await saveRecord(toSavePayload(values, visibleDynamicFields), isStatic)
       setValues(buildInitialValues(config, saved))
       setNotice({ kind: 'success', text: 'Saved successfully.' })
     } catch (e) {
@@ -139,7 +148,7 @@ function App() {
         />
       )}
       {notice && (
-        <p className={\`notice \${notice.kind}\`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+        <p className={`notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
           {notice.text}
         </p>
       )}
