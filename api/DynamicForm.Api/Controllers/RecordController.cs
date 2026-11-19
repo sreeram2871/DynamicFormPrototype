@@ -13,6 +13,7 @@ namespace DynamicForm.Api.Controllers;
 public sealed class RecordController(AppDbContext db) : ControllerBase
 {
     [HttpGet]
+    [HttpGet("/api/form-record")]
     public async Task<ActionResult<FormRecordDto>> Get()
     {
         var tenantId = HttpContext.GetTenantId();
@@ -28,12 +29,12 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
     }
 
     [HttpPut]
+    [HttpPost("/api/form-record/save")]
     public async Task<ActionResult<FormRecordDto>> Put(
         SaveRecordDto dto,
         [FromQuery(Name = "static")] bool isStatic = true)
     {
         var tenantId = HttpContext.GetTenantId();
-
         var record = await db.FormRecords
             .Include(r => r.DynamicFieldValues)
             .FirstOrDefaultAsync(r => r.TenantId == tenantId);
@@ -96,9 +97,7 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
             .ToListAsync();
 
         return await db.DynamicFieldDefinitions
-            .Where(definition =>
-                definition.TenantId == tenantId &&
-                definitionIds.Contains(definition.Id))
+            .Where(definition => definition.TenantId == tenantId && definitionIds.Contains(definition.Id))
             .ToListAsync();
     }
 }

@@ -13,6 +13,7 @@ namespace DynamicForm.Api.Controllers;
 public sealed class ConfigController(IWebHostEnvironment environment, AppDbContext db) : ControllerBase
 {
     [HttpGet]
+    [HttpGet("/api/form/config")]
     public async Task<ActionResult<FormConfigDto>> Get()
     {
         var tenantId = HttpContext.GetTenantId();
@@ -21,21 +22,16 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
 
         var fields = root.GetProperty("fields").Clone();
         var controllingFields = ReadControllingFields(root);
-
         var definitions = await db.DynamicFieldDefinitions
             .Where(d => d.TenantId == tenantId)
             .OrderBy(d => d.DisplayOrder)
             .ToListAsync();
 
-        return new FormConfigDto(
-            fields,
-            definitions.Select(d => d.ToDto()).ToList(),
-            controllingFields);
+        return new FormConfigDto(fields, definitions.Select(d => d.ToDto()).ToList(), controllingFields);
     }
 
-    // Returns the child field definitions for one controlling-field selection.
-    // React calls this once for each configured controlling field and merges the results.
     [HttpGet("dependent-fields")]
+    [HttpGet("/api/form/dependent-fields")]
     public async Task<ActionResult<List<DynamicFieldDefinitionDto>>> GetDependentFields(
         [FromQuery] string parentFieldKey,
         [FromQuery] string selectedValue)
