@@ -487,7 +487,7 @@ Errors use Problem Details and a machine-readable `code`. Important semantic err
 1. Run the API once. `Program.cs` calls `Database.MigrateAsync()`, applying the category/dependent-option migration.
 2. The migration seeds the standard sample categories and child options for tenants 1 and 2, and also creates category records for tenants already represented in FormRecords or DynamicFieldDefinitions.
 3. Run `database/Seed-ConditionalFieldVisibility-Sample.sql` for the tenant being tested if the base dynamic field definitions and Category/Priority dependencies have not already been seeded.
-4. Run `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` for the same tenant to create Designation, Organization Type and the Student Status/Designation rule rows.
+4. Run `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` for the same tenant. It ensures the sample Categories and child options exist for that tenant, then creates Designation, Organization Type and the Student Status/Designation rule rows.
 5. Start React with the same `VITE_TENANT_ID` value used by the SQL seed scripts.
 
 ### 7.9 Important implementation notes
