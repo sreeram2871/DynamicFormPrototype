@@ -78,24 +78,32 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
                 $"'{parentFieldKey}' is not a configured controlling field.",
                 "INVALID_PARENT_FIELD"));
 
-        var matches = await (
-            from dependency in db.DynamicFieldDependencies.AsNoTracking()
-            join definition in db.DynamicFieldDefinitions.AsNoTracking()
-                on new { dependency.TenantId, Id = dependency.DynamicFieldDefinitionId }
-                equals new { definition.TenantId, definition.Id }
-            where dependency.TenantId == tenantId
-                  && dependency.ParentFieldKey == normalizedKey
-                  && dependency.TriggerValue == selectedValue
-                  && dependency.IsActive
-            orderby dependency.DisplayOrder, definition.DisplayOrder
-            select new
-            {
-                Definition = definition,
-                DependencyOrder = dependency.DisplayOrder,
-                dependency.RequiredOverride
-            })
+        var query = from dependency in db.DynamicFieldDependencies.AsNoTracking()
+                    join definition in db.DynamicFieldDefinitions.AsNoTracking()
+                        on new { dependency.TenantId, Id = dependency.DynamicFieldDefinitionId }
+                        equals new { definition.TenantId, definition.Id }
+                    where dependency.TenantId == tenantId
+                          && dependency.ParentFieldKey == normalizedKey
+                          && dependency.TriggerValue == selectedValue
+                          && dependency.IsActive
+                    select new
+                    {
+                        Definition = definition,
+                        DependencyOrder = dependency.DisplayOrder,
+                        dependency.RequiredOverride
+                    };
+
+        var total = await query.CountAsync(cancellationToken);
+        var matches = await query
+            .OrderBy(match => match.DependencyOrder)
+            .ThenBy(match => match.Definition.DisplayOrder)
+            .ThenBy(match => match.Definition.Label)
+            .Skip((page - 1) * limit)
+            .Take(limit)
             .ToListAsync(cancellationToken);
 
+        // The database unique index guarantees one mapping per tenant/parent/value/field.
+        // The defensive check keeps the API error explicit if the database constraint is absent.
         var conflictingRule = matches
             .GroupBy(match => match.Definition.Id)
             .FirstOrDefault(group => group
@@ -111,23 +119,12 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
                 $"Conflicting required rules are configured for field definition {conflictingRule.Key}.",
                 "CONFLICTING_FIELD_RULES"));
 
-        var allFields = matches
-            .GroupBy(match => match.Definition.Id)
-            .Select(group =>
-            {
-                var first = group.First();
-                var requiredOverride = group
-                    .Where(match => match.RequiredOverride.HasValue)
-                    .Select(match => match.RequiredOverride)
-                    .FirstOrDefault();
-                return first.Definition.ToDto(first.DependencyOrder, requiredOverride);
-            })
-            .OrderBy(field => field.DisplayOrder)
-            .ThenBy(field => field.Label)
+        var items = matches
+            .Select(match => match.Definition.ToDto(
+                match.DependencyOrder,
+                match.RequiredOverride))
             .ToList();
 
-        var total = allFields.Count;
-        var items = allFields.Skip((page - 1) * limit).Take(limit).ToList();
         return Ok(new PagedResponseDto<DynamicFieldDefinitionDto>(items, page, limit, total));
     }
 
