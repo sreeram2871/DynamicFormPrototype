@@ -203,7 +203,7 @@ All requests require the existing local `X-Tenant-Id` header (or the supported `
 6. Ignore stale responses from earlier parent selections.
 7. Save the child option ID only if the API verifies the option belongs to the selected parent and tenant.
 
-The migration backfills existing FormRecords.Category values to Categories and seeds standard local sample categories/options for tenants 1 and 2. Existing tenant records and field-definition tenants are also included. If a new tenant is introduced, seed its Categories and child options before using the form.
+The migration backfills existing FormRecords.Category values to Categories and seeds standard local sample categories/options for tenants 1 and 2. Existing tenant records and field-definition tenants are also included. The cascading SQL seed script also ensures the sample categories and child options exist for its selected @TenantId, so it can initialize another test tenant.
 
 ### Conditional field and required behaviour
 
@@ -234,8 +234,8 @@ The migration backfills existing FormRecords.Category values to Categories and s
 
 1. Start the API once; EF Core applies pending migrations.
 2. Run `database/Seed-ConditionalFieldVisibility-Sample.sql` for the configured test tenant if those baseline dynamic definitions/dependencies are not already present.
-3. Run `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` for the configured test tenant.
+3. Run `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` for the configured test tenant. This script ensures sample Categories and child options exist for its @TenantId, then seeds the conditional employment fields and rules.
 4. Run API build: `cd api/DynamicForm.Api && dotnet build`.
 5. Run frontend checks: `cd web && npm run build && npm run lint`.
 
-Do not assume the SQL seed scripts have run merely because the migration has run. The migration creates the category master and sample child options; the SQL seed scripts create sample dynamic field definitions and conditional rules.
+Do not assume the SQL seed scripts have run merely because the migration has run. The migration creates the schema and sample categories/options for the built-in test tenants; the SQL seed scripts ensure categories/options for the selected test tenant and create sample dynamic field definitions and conditional rules.
