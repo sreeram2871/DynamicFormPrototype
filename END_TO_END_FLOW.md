@@ -420,7 +420,7 @@ flowchart TD
 ### 7.3 Initial page load
 
 1. React calls `getConfig()`, `getRecord()` and `getCategories()`.
-2. The configuration API returns static field metadata, dynamic field definitions, controlling field keys and tenant categories.
+2. The configuration API returns static field metadata, dynamic field definitions and controlling field keys. Categories are loaded separately through the paginated categories resource.
 3. The record API returns Name, Category display text, CategoryId, CategoryDependentOptionId, StudentStatus, Priority and saved dynamic field values.
 4. The categories API returns active categories for the tenant using `page` and `limit`.
 5. `buildInitialValues()` sets Category to the category ID for the select control, restores the dependent option ID and restores Student Status.
