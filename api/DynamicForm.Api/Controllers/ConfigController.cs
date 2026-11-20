@@ -32,17 +32,10 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
             .Where(d => d.TenantId == tenantId)
             .OrderBy(d => d.DisplayOrder)
             .ToListAsync(cancellationToken);
-        var categories = await db.Categories.AsNoTracking()
-            .Where(category => category.TenantId == tenantId && category.IsActive)
-            .OrderBy(category => category.Name)
-            .Select(category => new CategoryDto(category.Id, category.Name))
-            .ToListAsync(cancellationToken);
-
         return new FormConfigDto(
             fields,
             definitions.Select(d => d.ToDto()).ToList(),
-            controllingFields,
-            categories);
+            controllingFields);
     }
 
     [HttpGet("dependent-fields")]
