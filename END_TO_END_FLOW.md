@@ -365,3 +365,136 @@ date/time) requires, in addition to a `form-config.json` entry:
 Only then would adding a matching `dynamicFields` entry in `form-config.json` with a `type`
 `DynamicField.tsx` already understands (`"Calander"` or `"input"`) render it automatically, with no
 other React changes.
+
+
+---
+
+## 7. Current enhancement flow — cascading category and conditional mandatory fields
+
+This section documents the category-ID and conditional-validation implementation added after the original baseline flow in Sections 1–6. The earlier sections explain the original form behaviour; the routes and entities below describe the enhanced implementation on `feature/cascading-dropdowns-validation`.
+
+### 7.1 Updated architecture
+
+```mermaid
+flowchart TD
+    U[User] --> APP[React App.tsx]
+    APP --> CONF[GET /api/v1/form-configurations]
+    APP --> CATS[GET /api/v1/categories]
+    APP --> REC[GET /api/v1/form-records/current]
+    APP --> OPTS[GET /api/v1/categories/{id}/dependent-options]
+    APP --> RULES[GET /api/v1/conditional-field-rules]
+    APP --> SAVE[PUT /api/v1/form-records/current]
+    CONF --> CFG[ConfigController]
+    CATS --> CATCTRL[CategoriesController]
+    OPTS --> CATCTRL
+    RULES --> CFG
+    REC --> RECORDCTRL[RecordController]
+    SAVE --> RECORDCTRL
+    CFG --> SQL[(SQL Server)]
+    CATCTRL --> SQL
+    RECORDCTRL --> SQL
+```
+
+### 7.2 New and changed files
+
+| File | Responsibility |
+|---|---|
+| `api/DynamicForm.Api/Models/Category.cs` | Tenant-owned category master |
+| `api/DynamicForm.Api/Models/CategoryDependentOption.cs` | Child option linked to a parent CategoryId |
+| `api/DynamicForm.Api/Models/FormRecord.cs` | Adds CategoryId, CategoryDependentOptionId and StudentStatus while retaining Category text |
+| `api/DynamicForm.Api/Models/DynamicFieldDependency.cs` | Adds nullable RequiredOverride to the existing visibility mapping |
+| `api/DynamicForm.Api/Data/AppDbContext.cs` | Composite tenant-aware keys and foreign keys |
+| `api/DynamicForm.Api/Data/Migrations/20261120130000_AddCascadingDropdownsAndRequiredOverrides.cs` | Adds and backfills category IDs, creates child options and adds required overrides |
+| `api/DynamicForm.Api/Controllers/CategoriesController.cs` | Paginated category and dependent-option endpoints |
+| `api/DynamicForm.Api/Controllers/ConfigController.cs` | Versioned configuration and conditional-rule endpoints |
+| `api/DynamicForm.Api/Controllers/RecordController.cs` | Versioned read/save plus server-side parent/child and mandatory validation |
+| `api/DynamicForm.Api/Middleware/CorrelationIdMiddleware.cs` | Adds a correlation ID response header and logging scope |
+| `api/DynamicForm.Api/Middleware/TenantResolutionMiddleware.cs` | Resolves local tenant context and returns Problem Details on invalid tenant input |
+| `web/src/api/formApi.ts` | Calls versioned API routes and consumes paginated collections |
+| `web/src/components/DependentDropdown.tsx` | Reusable child dropdown renderer |
+| `web/src/components/DynamicForm.tsx` | Renders configured static fields, dependent dropdown and current dynamic fields |
+| `web/src/App.tsx` | Loads categories, restores child selection, handles parent changes, stale responses and save validation |
+| `web/src/formValues.ts` | Maps category IDs and dependent-option IDs to/from form state |
+| `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` | Adds sample Designation and Organization Type definitions and conditional rules |
+
+### 7.3 Initial page load
+
+1. React calls `getConfig()`, `getRecord()` and `getCategories()`.
+2. The configuration API returns static field metadata, dynamic field definitions, controlling field keys and tenant categories.
+3. The record API returns Name, Category display text, CategoryId, CategoryDependentOptionId, StudentStatus, Priority and saved dynamic field values.
+4. The categories API returns active categories for the tenant using `page` and `limit`.
+5. `buildInitialValues()` sets Category to the category ID for the select control, restores the dependent option ID and restores Student Status.
+6. If a Category ID exists, React requests the corresponding dependent options and confirms that the saved child ID is still one of those options.
+7. In dynamic mode, React requests rules for the current Category, Priority, Student Status and any populated dynamic controlling fields.
+8. React renders all static fields and only the dynamic fields returned by matching rules.
+
+### 7.4 Cascading dropdown interaction
+
+Example: the user chooses Operations.
+
+1. The Category select value is the category ID, not the display label.
+2. `App.tsx.handleChange('category', newCategoryId)` updates the form state.
+3. Before the network request starts, React clears `categoryDependentOptionId` and removes the old child options.
+4. `getDependentOptions(categoryId)` calls `GET /api/v1/categories/{categoryId}/dependent-options?page=1&limit=100`.
+5. `CategoriesController.GetDependentOptions` validates the tenant and parent category, filters active options by `TenantId` and `ParentCategoryId`, orders by DisplayOrder and returns pagination metadata.
+6. React renders the returned labels in `DependentDropdown`.
+7. If Category becomes empty, no option request is made; child options and selection remain cleared and the child dropdown is disabled.
+8. A request sequence number prevents a slow response for an earlier category from replacing the options for the current category.
+
+### 7.5 Student status and mandatory rule interaction
+
+Example: Student = No, Designation = Architect.
+
+1. Student Status is stored in `FormRecords.StudentStatus` and is always visible.
+2. React calls `GET /api/v1/conditional-field-rules?parentFieldKey=studentStatus&selectedValue=No&page=1&limit=100`.
+3. The API normalizes the parent key to lowercase and finds the tenant's `DynamicFieldDependencies` where `ParentFieldKey=studentstatus`, `TriggerValue=No` and `IsActive=1`.
+4. The rule returns the Designation field with effective Required = true.
+5. The user selects Architect. React requests rules for `parentFieldKey=designation&selectedValue=Architect`.
+6. The Organization Type field is returned with effective Required = true because `RequiredOverride=1`.
+7. For Developer, the same Organization Type field is returned as optional because `RequiredOverride=0`.
+8. Student = Yes has no employment field rule, so the employment fields are not rendered and cannot block Save.
+
+### 7.6 Save and server validation
+
+1. React validates every configured static field and every visible dynamic field whose effective Required value is true.
+2. If values are missing, React displays the mandatory-fields warning and does not send a save request.
+3. Otherwise it sends `PUT /api/v1/form-records/current?static=true|false` with CategoryId, CategoryDependentOptionId, StudentStatus, static values and currently visible dynamic values.
+4. The backend resolves CategoryId under the current tenant. It also checks that CategoryDependentOptionId belongs to that category and tenant.
+5. In dynamic mode, the backend evaluates active dependencies using Category, Priority, StudentStatus and submitted dynamic parent values.
+6. It rejects submitted dynamic fields that do not apply to the current selection.
+7. It checks all effective required fields and returns HTTP 422 Problem Details with field-keyed errors if any mandatory value is missing.
+8. If valid, EF Core saves the FormRecord and its applicable DynamicFieldValues in one SaveChanges operation.
+9. The mapping updates only submitted/applicable dynamic fields; hidden fields remain stored and are returned on the next GET.
+10. The API returns the persisted record. React rebuilds the form state from that server response and displays the success message.
+
+Static-mode saves still update static fields and category selections, but do not update DynamicFieldValues. This preserves the existing static-mode rule.
+
+### 7.7 Current versioned API contract
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/form-configurations` | Configuration, dynamic field definitions, controlling keys and tenant categories |
+| GET | `/api/v1/form-records/current` | Current tenant record |
+| PUT | `/api/v1/form-records/current?static=true|false` | Save current tenant record |
+| GET | `/api/v1/categories?page=1&limit=100` | Paginated category master |
+| GET | `/api/v1/categories/{parentCategoryId}/dependent-options?page=1&limit=100` | Paginated child options |
+| GET | `/api/v1/conditional-field-rules?parentFieldKey=...&selectedValue=...&page=1&limit=100` | Paginated matching visibility/required rules |
+
+Errors use Problem Details and a machine-readable `code`. Important semantic errors include `CATEGORY_NOT_FOUND`, `DEPENDENT_OPTION_PARENT_MISMATCH`, `FIELD_NOT_APPLICABLE`, `VALIDATION_FAILED` and `CONFLICTING_FIELD_RULES`.
+
+### 7.8 Local setup and seed sequence
+
+1. Run the API once. `Program.cs` calls `Database.MigrateAsync()`, applying the category/dependent-option migration.
+2. The migration seeds the standard sample categories and child options for tenants 1 and 2, and also creates category records for tenants already represented in FormRecords or DynamicFieldDefinitions.
+3. Run `database/Seed-ConditionalFieldVisibility-Sample.sql` for the tenant being tested if the base dynamic field definitions and Category/Priority dependencies have not already been seeded.
+4. Run `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` for the same tenant to create Designation, Organization Type and the Student Status/Designation rule rows.
+5. Start React with the same `VITE_TENANT_ID` value used by the SQL seed scripts.
+
+### 7.9 Important implementation notes
+
+- The Category text value remains in FormRecords for compatibility; CategoryId is the relational identifier.
+- The cascading dependent dropdown is rendered in both static and dynamic page modes.
+- Dynamic fields remain hidden in static mode, preserving the original meaning of the `static` query parameter.
+- `DynamicFieldDependencies.RequiredOverride` reuses the existing dependency table; no separate validation-rule table is required.
+- The SQL sample script currently seeds employment conditional rules for TenantId 2 by default. Change its `@TenantId` before running it for another tenant.
+- Authentication/authorization, caching, rate limiting and advanced architecture patterns remain out of scope.
