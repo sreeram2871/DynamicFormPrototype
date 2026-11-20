@@ -123,35 +123,26 @@ function App() {
 
         const loadedConfig: FormConfig = { ...baseConfig, categories }
         const initialValues = buildInitialValues(loadedConfig, record)
+
+        const initialOptions = initialValues.category
+          ? await getDependentOptions(Number(initialValues.category))
+          : []
+        if (
+          initialValues.categoryDependentOptionId &&
+          !initialOptions.some((option) => option.id === Number(initialValues.categoryDependentOptionId))
+        ) {
+          initialValues.categoryDependentOptionId = ''
+        }
+
+        const initialFields = !isStatic
+          ? await resolveVisibleFields(loadedConfig, initialValues)
+          : []
+
+        if (cancelled) return
         setConfig(loadedConfig)
         setValues(initialValues)
-
-        await refreshDependentOptions(
-          initialValues.category,
-          initialValues.categoryDependentOptionId,
-        )
-
-        if (!isStatic && !cancelled) {
-          const requestId = ++dependencyRequestRef.current
-          setLoadingDependencies(true)
-          try {
-            const fields = await resolveVisibleFields(loadedConfig, initialValues)
-            if (!cancelled && requestId === dependencyRequestRef.current) {
-              setVisibleDynamicFields(fields)
-            }
-          } catch (e) {
-            if (!cancelled && requestId === dependencyRequestRef.current) {
-              setNotice({
-                kind: 'error',
-                text: e instanceof Error ? e.message : 'Loading dependent fields failed.',
-              })
-            }
-          } finally {
-            if (!cancelled && requestId === dependencyRequestRef.current) {
-              setLoadingDependencies(false)
-            }
-          }
-        }
+        setDependentOptions(initialOptions)
+        setVisibleDynamicFields(initialFields)
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Something went wrong.')
       }
