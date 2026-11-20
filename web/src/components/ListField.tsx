@@ -1,6 +1,11 @@
-﻿import type { FieldProps } from './fieldProps'
+import type { FieldProps } from './fieldProps'
 
-export function ListField({ field, value, onChange }: FieldProps) {
+export function ListField({ field, value, onChange, options }: FieldProps) {
+  const selectOptions = options ?? (field.options ?? []).map((option) => ({
+    value: option,
+    label: option,
+  }))
+
   return (
     <div className="field">
       <label htmlFor={field.key}>{field.label}</label>
@@ -8,12 +13,12 @@ export function ListField({ field, value, onChange }: FieldProps) {
         id={field.key}
         value={value}
         required={field.required}
-        onChange={(e) => onChange(field.key, e.target.value)}
+        onChange={(event) => onChange(field.key, event.currentTarget.value)}
       >
         <option value="">Select...</option>
-        {(field.options ?? []).map((option) => (
-          <option key={option} value={option}>
-            {option}
+        {selectOptions.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
           </option>
         ))}
       </select>
