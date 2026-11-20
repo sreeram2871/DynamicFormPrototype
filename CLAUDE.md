@@ -3,7 +3,7 @@
 ## Overview
 Dynamic Form Prototype - simple local Web API + React app
 
-One page with a few form fields (text, list, options) that saves a single record to SQL. A JSON field configuration returned by the API drives which fields the page renders. A `static` query parameter decides whether two extra fields (Expiry date, Expiry time) are shown. Source of truth: the Business Requirements Document (Draft v0.1).
+One tenant-scoped form page backed by SQL Server. The JSON field configuration drives static fields; SQL definitions and dependency rules drive conditional fields. Category IDs load cascading child options. Student Status and Designation control conditional visibility and mandatory status. Source of truth: the original BRD sections 1–9 plus its Enhancement Addendum (version 0.1, 20 November 2026).
 
 This is a prototype. Keep it simple. Do not add layers, libraries or features the BRD does not ask for.
 
@@ -159,3 +159,83 @@ cd api/DynamicForm.Api && dotnet run
 # Web
 cd web && npm install && npm run dev
 ```
+
+
+---
+
+## Current implementation baseline — 20 November 2026
+
+This section is authoritative for the cascading dropdown and conditional mandatory implementation. It supersedes older endpoint and field-model notes above where they conflict. The original prototype behaviour (static/dynamic mode, one record per tenant, hidden-value preservation) remains in force.
+
+### Current data model
+
+- `Categories`: tenant-owned category master; `Id` is the stable parent ID.
+- `CategoryDependentOptions`: tenant-owned child options keyed by `TenantId` and `ParentCategoryId`.
+- `FormRecords.Category`: retained as a display/compatibility value.
+- `FormRecords.CategoryId`: stable foreign key to the tenant's category.
+- `FormRecords.CategoryDependentOptionId`: selected child option; its composite foreign key ensures it belongs to the selected category and tenant.
+- `FormRecords.StudentStatus`: controlling value ("Yes" or "No").
+- `DynamicFieldDefinitions`: dynamic field metadata/options.
+- `DynamicFieldDependencies`: reused for visibility rules. Nullable `RequiredOverride` means null = use the definition's default Required; true/false overrides it for the matching parent selection.
+- Do not create a duplicate `DynamicFieldValidationRules` entity while the existing dependency table can express the required rule.
+
+### Current API routes
+
+New frontend calls use:
+- GET `/api/v1/form-configurations`
+- GET `/api/v1/form-records/current`
+- PUT `/api/v1/form-records/current?static=true|false`
+- GET `/api/v1/categories?page=1&limit=100`
+- GET `/api/v1/categories/{parentCategoryId}/dependent-options?page=1&limit=100`
+- GET `/api/v1/conditional-field-rules?parentFieldKey={key}&selectedValue={value}&page=1&limit=100`
+
+The original `/api/config`, `/api/record`, `/api/form/config`, `/api/form-record`, `/api/form/dependent-fields` and `/api/form-record/save` routes are kept as compatibility aliases. Do not remove them while upgrading clients.
+
+All requests require the existing local `X-Tenant-Id` header (or the supported `tenantId` query parameter). This is prototype tenant selection, not authentication or authorization.
+
+### Cascading dropdown behaviour
+
+1. React fetches tenant categories from the paginated categories API.
+2. The Category dropdown stores the category ID as its value, while the API record keeps the category name for compatibility/display.
+3. When Category changes, clear `categoryDependentOptionId` and the old child options immediately.
+4. Fetch child options using the selected Category ID.
+5. Disable the child dropdown when Category is empty or the options request is pending.
+6. Ignore stale responses from earlier parent selections.
+7. Save the child option ID only if the API verifies the option belongs to the selected parent and tenant.
+
+The migration backfills existing FormRecords.Category values to Categories and seeds standard local sample categories/options for tenants 1 and 2. Existing tenant records and field-definition tenants are also included. If a new tenant is introduced, seed its Categories and child options before using the form.
+
+### Conditional field and required behaviour
+
+- Static `studentStatus` is always present.
+- Student Status = Yes has no employment dependent fields.
+- Student Status = No loads the configured `designation` field.
+- Designation = Architect or Other loads `organizationType` with RequiredOverride = true.
+- Designation = Developer loads `organizationType` with RequiredOverride = false.
+- These are sample tenant rules and are seeded by `database/Seed-CascadingDropdowns-ConditionalMandatory.sql`.
+- A field is validated as required only when currently visible and its effective required value is true.
+- Hidden dynamic values stay in storage and are not overwritten just because they are hidden.
+- Backend validation derives the applicable fields from current parent values and rejects stale/non-applicable submitted fields.
+
+### API implementation rules
+
+- Use resource nouns, plural collection names and major URL version `/v1`.
+- GET is read-only; use PUT for replacing/upserting the current form resource.
+- Bound every collection response with `page` and `limit` (default 50, maximum 100) and return `items`, `page`, `limit`, `total`.
+- Return ASP.NET Core Problem Details for errors with a stable machine-readable `code`; field validation errors must be keyed by field key.
+- Use meaningful 200, 201, 204, 400, 404, 409, 410, 422 and 500 statuses. Never return 200 for an error.
+- Keep Swagger/OpenAPI aligned with the route and DTO contracts.
+- Validate tenant, category, child-option and dynamic-field ownership on the server.
+- Configure CORS for the local React origin and propagate `X-Correlation-ID` for request tracing.
+- Use structured logging and never log form field values.
+- Do not add authentication/authorization, caching, rate limiting, API gateways, circuit breakers, gRPC, GraphQL, event-driven features or HATEOAS in this prototype increment.
+
+### Seed and verification order
+
+1. Start the API once; EF Core applies pending migrations.
+2. Run `database/Seed-ConditionalFieldVisibility-Sample.sql` for the configured test tenant if those baseline dynamic definitions/dependencies are not already present.
+3. Run `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` for the configured test tenant.
+4. Run API build: `cd api/DynamicForm.Api && dotnet build`.
+5. Run frontend checks: `cd web && npm run build && npm run lint`.
+
+Do not assume the SQL seed scripts have run merely because the migration has run. The migration creates the category master and sample child options; the SQL seed scripts create sample dynamic field definitions and conditional rules.
