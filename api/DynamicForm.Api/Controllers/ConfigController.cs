@@ -70,7 +70,7 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
         var controllingFields = ReadControllingFields(document.RootElement);
         var normalizedKey = parentFieldKey.Trim().ToLowerInvariant();
 
-        if (!controllingFields.Contains(normalizedKey, StringComparer.OrdinalIgnoreCase))
+        if (!controllingFields.Contains(parentFieldKey.Trim(), StringComparer.OrdinalIgnoreCase))
             return BadRequest(CreateProblem(
                 StatusCodes.Status400BadRequest,
                 "Unsupported controlling field",
@@ -95,25 +95,31 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
             })
             .ToListAsync(cancellationToken);
 
+        var conflictingRule = matches
+            .GroupBy(match => match.Definition.Id)
+            .FirstOrDefault(group => group
+                .Where(match => match.RequiredOverride.HasValue)
+                .Select(match => match.RequiredOverride!.Value)
+                .Distinct()
+                .Count() > 1);
+
+        if (conflictingRule is not null)
+            return Conflict(CreateProblem(
+                StatusCodes.Status409Conflict,
+                "Conflicting conditional rules",
+                $"Conflicting required rules are configured for field definition {conflictingRule.Key}.",
+                "CONFLICTING_FIELD_RULES"));
+
         var allFields = matches
-            .GroupBy(x => x.Definition.Id)
+            .GroupBy(match => match.Definition.Id)
             .Select(group =>
             {
-                var requiredOverrides = group
-                    .Where(x => x.RequiredOverride.HasValue)
-                    .Select(x => x.RequiredOverride!.Value)
-                    .Distinct()
-                    .ToList();
-
-                // Conflicting rules are configuration errors; fail predictably instead of
-                // choosing an arbitrary required status based on row order.
-                if (requiredOverrides.Count > 1)
-                    throw new InvalidOperationException(
-                        $"Conflicting required rules exist for field definition {group.Key}.");
-
                 var first = group.First();
-                return first.Definition.ToDto(first.DependencyOrder,
-                    requiredOverrides.Count == 1 ? requiredOverrides[0] : null);
+                var requiredOverride = group
+                    .Where(match => match.RequiredOverride.HasValue)
+                    .Select(match => match.RequiredOverride)
+                    .FirstOrDefault();
+                return first.Definition.ToDto(first.DependencyOrder, requiredOverride);
             })
             .OrderBy(field => field.DisplayOrder)
             .ThenBy(field => field.Label)
@@ -141,7 +147,7 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
             .Where(item => item.ValueKind == JsonValueKind.String)
             .Select(item => item.GetString()!)
             .Where(value => !string.IsNullOrWhiteSpace(value))
-            .Select(value => value.Trim().ToLowerInvariant())
+            .Select(value => value.Trim())
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
