@@ -34,17 +34,27 @@ export async function getDependentFields(
   parentFieldKey: string,
   selectedValue: string,
 ): Promise<DynamicFieldConfig[]> {
-  const query = new URLSearchParams({
-    parentFieldKey,
-    selectedValue,
-    page: '1',
-    limit: String(PAGE_SIZE),
-  })
-  const result = await requestJson<PagedResponse<DynamicFieldConfig>>(
-    `/api/v1/conditional-field-rules?${query.toString()}`,
-    `Loading fields for ${parentFieldKey} failed.`,
-  )
-  return result.items
+  const fields: DynamicFieldConfig[] = []
+  let page = 1
+  let total = 0
+
+  do {
+    const query = new URLSearchParams({
+      parentFieldKey,
+      selectedValue,
+      page: String(page),
+      limit: String(PAGE_SIZE),
+    })
+    const result = await requestJson<PagedResponse<DynamicFieldConfig>>(
+      `/api/v1/conditional-field-rules?${query.toString()}`,
+      `Loading fields for ${parentFieldKey} failed.`,
+    )
+    fields.push(...result.items)
+    total = result.total
+    page += 1
+  } while (fields.length < total)
+
+  return fields
 }
 
 export async function getCategories(): Promise<CategoryOption[]> {
