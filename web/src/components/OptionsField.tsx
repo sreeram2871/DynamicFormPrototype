@@ -1,9 +1,13 @@
 ﻿import type { FieldProps } from './fieldProps'
+import { RequiredMark } from './RequiredMark'
 
 export function OptionsField({ field, value, onChange }: FieldProps) {
   return (
     <fieldset className="field">
-      <legend>{field.label}</legend>
+      <legend>
+        {field.label}
+        <RequiredMark required={field.required} />
+      </legend>
       <div className="radio-group">
         {(field.options ?? []).map((option) => (
           <label key={option} className="radio">
