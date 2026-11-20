@@ -19,6 +19,7 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
     [HttpGet("/api/form/config")]
     [HttpGet("/api/v1/form-configurations")]
     [ProducesResponseType(typeof(FormConfigDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<FormConfigDto>> Get(CancellationToken cancellationToken)
     {
         var tenantId = HttpContext.GetTenantId();
@@ -48,6 +49,8 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
     [HttpGet("/api/form/dependent-fields")]
     [HttpGet("/api/v1/conditional-field-rules")]
     [ProducesResponseType(typeof(PagedResponseDto<DynamicFieldDefinitionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<PagedResponseDto<DynamicFieldDefinitionDto>>> GetDependentFields(
         [FromQuery] string parentFieldKey,
         [FromQuery] string selectedValue,
