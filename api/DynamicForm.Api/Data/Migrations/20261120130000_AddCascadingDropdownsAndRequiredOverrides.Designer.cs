@@ -3,12 +3,14 @@ using DynamicForm.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
 namespace DynamicForm.Api.Data.Migrations;
 
 [DbContext(typeof(AppDbContext))]
+[Migration("20261120130000_AddCascadingDropdownsAndRequiredOverrides")]
 public partial class AddCascadingDropdownsAndRequiredOverrides : Migration
 {
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
