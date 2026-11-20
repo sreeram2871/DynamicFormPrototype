@@ -181,7 +181,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             {
                 var errors = missingRequiredFields.ToDictionary(
                     field => field.Label,
-                    field => new[] { `${field.Title} is required for the current selections.` });
+                    field => new[] { $"{field.Title} is required for the current selections." });
                 var validation = new ValidationProblemDetails(errors)
                 {
                     Type = "https://example.invalid/problems/validation",
@@ -236,11 +236,48 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             .Where(dependency => dependency.TenantId == tenantId && dependency.IsActive)
             .ToListAsync(cancellationToken);
 
-        var matches = dependencies
-            .Where(dependency =>
-                selectedValues.TryGetValue(dependency.ParentFieldKey, out var selectedValue) &&
-                string.Equals(selectedValue, dependency.TriggerValue, StringComparison.OrdinalIgnoreCase))
-            .ToList();
+        var definitions = await db.DynamicFieldDefinitions.AsNoTracking()
+            .Where(definition => definition.TenantId == tenantId)
+            .OrderBy(definition => definition.DisplayOrder)
+            .ToListAsync(cancellationToken);
+        var definitionsById = definitions.ToDictionary(definition => definition.Id);
+
+        // Only static controller fields can activate the first level of rules.
+        // A dynamic controller becomes eligible only after its own field is applicable.
+        var eligibleParentKeys = new HashSet<string>(
+            ["category", "priority", "studentStatus"],
+            StringComparer.OrdinalIgnoreCase);
+        var processedParentKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var matches = new List<DynamicFieldDependency>();
+
+        while (true)
+        {
+            var parentKeysToProcess = selectedValues.Keys
+                .Where(key => eligibleParentKeys.Contains(key) && !processedParentKeys.Contains(key))
+                .ToList();
+
+            if (parentKeysToProcess.Count == 0)
+                break;
+
+            foreach (var parentKey in parentKeysToProcess)
+            {
+                processedParentKeys.Add(parentKey);
+                var selectedValue = selectedValues[parentKey];
+                var parentMatches = dependencies
+                    .Where(dependency =>
+                        string.Equals(dependency.ParentFieldKey, parentKey, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(dependency.TriggerValue, selectedValue, StringComparison.OrdinalIgnoreCase))
+                    .ToList();
+
+                matches.AddRange(parentMatches);
+
+                foreach (var dependency in parentMatches)
+                {
+                    if (definitionsById.TryGetValue(dependency.DynamicFieldDefinitionId, out var definition))
+                        eligibleParentKeys.Add(definition.Label);
+                }
+            }
+        }
 
         var conflictingRules = matches
             .Where(dependency => dependency.RequiredOverride.HasValue)
@@ -255,26 +292,26 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             .GroupBy(dependency => dependency.DynamicFieldDefinitionId)
             .ToDictionary(group => group.Key, group => group.First().RequiredOverride);
 
-        var ids = matches.Select(dependency => dependency.DynamicFieldDefinitionId).Distinct().ToList();
-        var definitions = await db.DynamicFieldDefinitions
-            .Where(definition => definition.TenantId == tenantId && ids.Contains(definition.Id))
-            .ToListAsync(cancellationToken);
+        var ids = matches.Select(dependency => dependency.DynamicFieldDefinitionId).ToHashSet();
 
-        var effectiveDefinitions = definitions.Select(definition => new DynamicFieldDefinition
-        {
-            Id = definition.Id,
-            TenantId = definition.TenantId,
-            Label = definition.Label,
-            Title = definition.Title,
-            Type = definition.Type,
-            Format = definition.Format,
-            Required = requiredOverrides.TryGetValue(definition.Id, out var required)
-                ? required ?? definition.Required
-                : definition.Required,
-            DefaultValue = definition.DefaultValue,
-            DisplayOrder = definition.DisplayOrder,
-            OptionsJson = definition.OptionsJson
-        }).ToList();
+        var effectiveDefinitions = definitions
+            .Where(definition => ids.Contains(definition.Id))
+            .Select(definition => new DynamicFieldDefinition
+            {
+                Id = definition.Id,
+                TenantId = definition.TenantId,
+                Label = definition.Label,
+                Title = definition.Title,
+                Type = definition.Type,
+                Format = definition.Format,
+                Required = requiredOverrides.TryGetValue(definition.Id, out var required)
+                    ? required ?? definition.Required
+                    : definition.Required,
+                DefaultValue = definition.DefaultValue,
+                DisplayOrder = definition.DisplayOrder,
+                OptionsJson = definition.OptionsJson
+            })
+            .ToList();
 
         return (effectiveDefinitions, false);
     }
