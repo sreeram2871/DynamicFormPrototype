@@ -1,3 +1,4 @@
+
 using DynamicForm.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -16,6 +17,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     {
         var category = modelBuilder.Entity<Category>();
         category.Property(c => c.Name).HasMaxLength(200).IsRequired();
+        category.Property(c => c.IsActive).HasDefaultValue(true);
         category.HasIndex(c => new { c.TenantId, c.Name }).IsUnique();
         category.HasAlternateKey(c => new { c.TenantId, c.Id })
             .HasName("AK_Categories_TenantId_Id");
@@ -23,6 +25,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         var dependentOption = modelBuilder.Entity<CategoryDependentOption>();
         dependentOption.Property(o => o.OptionValue).HasMaxLength(100).IsRequired();
         dependentOption.Property(o => o.OptionLabel).HasMaxLength(200).IsRequired();
+        dependentOption.Property(o => o.IsActive).HasDefaultValue(true);
         dependentOption.HasAlternateKey(o => new { o.TenantId, o.ParentCategoryId, o.Id })
             .HasName("AK_CategoryDependentOptions_Tenant_Parent_Id");
         dependentOption.HasIndex(o => new
