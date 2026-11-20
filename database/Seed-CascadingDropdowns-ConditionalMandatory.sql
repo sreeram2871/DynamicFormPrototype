@@ -53,7 +53,7 @@ DECLARE @Rules TABLE
 INSERT INTO @Rules
     (ParentFieldKey, TriggerValue, FieldLabel, DisplayOrder, RequiredOverride)
 VALUES
-    (N'studentStatus', N'No', N'designation', 1, 1),
+    (N'studentstatus', N'No', N'designation', 1, 1),
     (N'designation', N'Architect', N'organizationType', 1, 1),
     (N'designation', N'Other', N'organizationType', 1, 1),
     (N'designation', N'Developer', N'organizationType', 1, 0);
