@@ -12,11 +12,7 @@ const TENANT_ID = import.meta.env.VITE_TENANT_ID ?? '2'
 const PAGE_SIZE = 100
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
-  const headers = {
-    ...(init?.headers ?? {}),
-    'X-Tenant-Id': TENANT_ID,
-  }
-
+  const headers = { ...(init?.headers ?? {}), 'X-Tenant-Id': TENANT_ID }
   try {
     return await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
   } catch {
@@ -44,11 +40,11 @@ export async function getDependentFields(
     page: '1',
     limit: String(PAGE_SIZE),
   })
-  const page = await requestJson<PagedResponse<DynamicFieldConfig>>(
+  const result = await requestJson<PagedResponse<DynamicFieldConfig>>(
     `/api/v1/conditional-field-rules?${query.toString()}`,
     `Loading fields for ${parentFieldKey} failed.`,
   )
-  return page.items
+  return result.items
 }
 
 export async function getCategories(): Promise<CategoryOption[]> {
@@ -96,9 +92,9 @@ export async function getRecord(): Promise<FormRecord | null> {
   return (await response.json()) as FormRecord
 }
 
-export async function saveRecord(payload: SaveRecordPayload): Promise<FormRecord> {
+export async function saveRecord(payload: SaveRecordPayload, isStatic: boolean): Promise<FormRecord> {
   return requestJson<FormRecord>(
-    '/api/v1/form-records/current',
+    `/api/v1/form-records/current?static=${isStatic}`,
     'Saving the form failed.',
     {
       method: 'PUT',
