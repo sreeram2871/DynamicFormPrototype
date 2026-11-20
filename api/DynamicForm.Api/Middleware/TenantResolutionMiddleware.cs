@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Mvc;
+
 namespace DynamicForm.Api.Middleware;
 
 internal static class TenantHeader
@@ -5,8 +7,7 @@ internal static class TenantHeader
     public const string HeaderName = "X-Tenant-Id";
 }
 
-// Simple POC tenant identification. Existing clients use X-Tenant-Id; the BRD's
-// example endpoints may provide tenantId as a query parameter instead.
+// Local prototype tenant identification. Authentication/authorization is intentionally out of scope.
 internal sealed class TenantResolutionMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context)
@@ -23,11 +24,18 @@ internal sealed class TenantResolutionMiddleware(RequestDelegate next)
 
         if (!int.TryParse(rawTenantId, out var tenantId) || tenantId <= 0)
         {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await context.Response.WriteAsJsonAsync(new
+            var problem = new ProblemDetails
             {
-                error = $"A valid '{TenantHeader.HeaderName}' header or 'tenantId' query parameter (positive integer) is required.",
-            });
+                Type = "https://example.invalid/problems/tenant-required",
+                Title = "Tenant identifier required",
+                Status = StatusCodes.Status400BadRequest,
+                Detail = $"Provide a positive integer in the '{TenantHeader.HeaderName}' header or 'tenantId' query parameter.",
+                Instance = context.Request.Path
+            };
+            problem.Extensions["code"] = "TENANT_ID_REQUIRED";
+            context.Response.StatusCode = StatusCodes.Status400BadRequest;
+            context.Response.ContentType = "application/problem+json";
+            await context.Response.WriteAsJsonAsync(problem, contentType: "application/problem+json");
             return;
         }
 
