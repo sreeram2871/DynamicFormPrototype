@@ -7,7 +7,10 @@ export function buildInitialValues(config: FormConfig, record: FormRecord | null
   const priorityField = config.fields.find((field) => field.key === 'priority')
   const studentStatusField = config.fields.find((field) => field.key === 'studentStatus')
 
-  const categoryId = record?.categoryId ??
+  const savedCategory = record?.categoryId
+    ? config.categories.find((category) => category.id === record.categoryId)
+    : undefined
+  const categoryId = savedCategory?.id ??
     config.categories.find((category) => category.name === (record?.category ?? categoryField?.default))?.id ??
     null
 
