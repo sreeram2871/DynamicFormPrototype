@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DynamicForm.Api.Data;
 using DynamicForm.Api.Dtos;
 using DynamicForm.Api.Mapping;
@@ -125,6 +126,40 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
                     "One or more submitted fields are not applicable to the current selections.",
                     "FIELD_NOT_APPLICABLE");
                 problem.Extensions["fields"] = invalidFields;
+                return UnprocessableEntity(problem);
+            }
+
+            var invalidOption = submittedFields
+                .Where(field => !string.IsNullOrWhiteSpace(field.Value))
+                .Select(field => new
+                {
+                    Field = field,
+                    Definition = applicableDefinitions.First(definition => definition.Label == field.Label)
+                })
+                .FirstOrDefault(item =>
+                {
+                    if (string.IsNullOrWhiteSpace(item.Definition.OptionsJson))
+                        return false;
+
+                    try
+                    {
+                        var allowedValues = JsonSerializer.Deserialize<List<string>>(item.Definition.OptionsJson);
+                        return allowedValues is not null &&
+                               !allowedValues.Contains(item.Field.Value!, StringComparer.Ordinal);
+                    }
+                    catch (JsonException)
+                    {
+                        return true;
+                    }
+                });
+
+            if (invalidOption is not null)
+            {
+                var problem = CreateProblem(StatusCodes.Status422UnprocessableEntity,
+                    "Invalid field option",
+                    $"'{invalidOption.Field.Value}' is not a configured option for {invalidOption.Definition.Title}.",
+                    "INVALID_FIELD_OPTION");
+                problem.Extensions["field"] = invalidOption.Field.Label;
                 return UnprocessableEntity(problem);
             }
 
