@@ -1,5 +1,6 @@
 import type { ChangeEvent, ReactNode } from 'react'
 import type { DynamicFieldConfig } from '../types/formConfig'
+import { RequiredMark } from './RequiredMark'
 
 export interface DynamicFieldProps {
   field: DynamicFieldConfig
@@ -68,7 +69,10 @@ export function DynamicField({ field, value, onChange }: DynamicFieldProps) {
     case 'radio':
       input = (
         <fieldset className="dynamic-options">
-          <legend>{field.title}</legend>
+          <legend>
+            {field.title}
+            <RequiredMark required={field.required} />
+          </legend>
           {(field.options ?? []).map((option) => (
             <label key={option} className="radio">
               <input
@@ -92,9 +96,11 @@ export function DynamicField({ field, value, onChange }: DynamicFieldProps) {
             id={field.label}
             type="checkbox"
             checked={value === 'true'}
+            required={field.required}
             onChange={(event) => onChange(field.label, String(event.currentTarget.checked))}
           />
           {field.title}
+          <RequiredMark required={field.required} />
         </label>
       )
       break
@@ -105,7 +111,10 @@ export function DynamicField({ field, value, onChange }: DynamicFieldProps) {
   return (
     <div className="field">
       {type !== 'options' && type !== 'radio' && type !== 'checkbox' && (
-        <label htmlFor={field.label}>{field.title}</label>
+        <label htmlFor={field.label}>
+          {field.title}
+          <RequiredMark required={field.required} />
+        </label>
       )}
       {input}
     </div>
