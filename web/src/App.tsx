@@ -21,20 +21,36 @@ function resolveParentValue(key: string, config: FormConfig, values: FormValues)
 }
 
 async function resolveVisibleFields(config: FormConfig, values: FormValues): Promise<DynamicFieldConfig[]> {
-  const requests = (config.controllingFields ?? []).map((key) => {
+  const staticFieldKeys = new Set(config.fields.map((field) => field.key.toLowerCase()))
+  const visible = new Map<number, DynamicFieldConfig>()
+  const visibleByLabel = new Map<string, DynamicFieldConfig>()
+
+  // Evaluate controllers in configuration order. Static parents are evaluated first;
+  // a dynamic parent can activate its children only after that parent has become visible.
+  for (const key of config.controllingFields ?? []) {
+    const normalizedKey = key.toLowerCase()
+    const isStaticParent = staticFieldKeys.has(normalizedKey)
+
+    if (!isStaticParent && !visibleByLabel.has(normalizedKey)) {
+      continue
+    }
+
     const selectedValue = resolveParentValue(key, config, values)
-    return selectedValue ? getDependentFields(key, selectedValue) : Promise.resolve([])
-  })
+    if (!selectedValue) continue
 
-  const results = await Promise.all(requests)
-  const unique = new Map<number, DynamicFieldConfig>()
+    const fields = await getDependentFields(key, selectedValue)
+    for (const field of fields) {
+      const existing = visible.get(field.id)
+      if (existing && existing.required !== field.required) {
+        throw new Error(`Conflicting required rules are configured for ${field.title}.`)
+      }
 
-  for (const field of results.flat()) {
-    const existing = unique.get(field.id)
-    if (!existing || field.required) unique.set(field.id, field)
+      visible.set(field.id, field)
+      visibleByLabel.set(field.label.toLowerCase(), field)
+    }
   }
 
-  return [...unique.values()].sort(
+  return [...visible.values()].sort(
     (left, right) => left.displayOrder - right.displayOrder || left.label.localeCompare(right.label),
   )
 }
