@@ -91,9 +91,11 @@ public partial class AddCascadingDropdownsAndRequiredOverrides : Migration
                 SELECT [TenantId] FROM [FormRecords]
                 UNION
                 SELECT [TenantId] FROM [DynamicFieldDefinitions]
+                UNION SELECT 1 AS [TenantId]
+                UNION SELECT 2 AS [TenantId]
             ) tenants
             CROSS JOIN (VALUES
-                (N'General'), (N'Finance'), (N'Operations'), (N'Operation'), (N'Administration')
+                (N'General'), (N'Finance'), (N'Operations'), (N'Administration')
             ) names([Name])
             WHERE NOT EXISTS
             (
@@ -126,11 +128,8 @@ public partial class AddCascadingDropdownsAndRequiredOverrides : Migration
                    options.[OptionLabel], options.[DisplayOrder], 1
             FROM [Categories] categories
             INNER JOIN (VALUES
-                (N'Operation', N'PROD', N'Production', 1),
                 (N'Operations', N'PROD', N'Production', 1),
-                (N'Operation', N'QC', N'Quality Control', 2),
                 (N'Operations', N'QC', N'Quality Control', 2),
-                (N'Operation', N'MAINT', N'Maintenance', 3),
                 (N'Operations', N'MAINT', N'Maintenance', 3),
                 (N'Finance', N'ACCOUNTS', N'Accounts', 1),
                 (N'Finance', N'BUDGET', N'Budgeting', 2),
