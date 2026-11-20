@@ -87,9 +87,24 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
         }
 
         var allDefinitions = await GetDefinitions(tenantId, cancellationToken);
-        var applicableDefinitions = isStatic
-            ? []
-            : await GetApplicableDefinitions(tenantId, dto, cancellationToken);
+        List<DynamicFieldDefinition> applicableDefinitions;
+
+        if (isStatic)
+        {
+            applicableDefinitions = new List<DynamicFieldDefinition>();
+        }
+        else
+        {
+            var applicableResult = await GetApplicableDefinitions(tenantId, dto, cancellationToken);
+            if (applicableResult.HasConflicts)
+                return Conflict(CreateProblem(
+                    StatusCodes.Status409Conflict,
+                    "Conflicting conditional rules",
+                    "Conflicting mandatory rules are configured for one or more fields.",
+                    "CONFLICTING_FIELD_RULES"));
+
+            applicableDefinitions = applicableResult.Definitions;
+        }
 
         if (!isStatic)
         {
@@ -140,8 +155,6 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
 
         dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
         await db.SaveChangesAsync(cancellationToken);
-
-        // Reload tracked values to return a response consistent with persisted state.
         return Ok(record.ToDto(allDefinitions));
     }
 
@@ -153,7 +166,7 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
             .OrderBy(d => d.DisplayOrder)
             .ToListAsync(cancellationToken);
 
-    private async Task<List<DynamicFieldDefinition>> GetApplicableDefinitions(
+    private async Task<(List<DynamicFieldDefinition> Definitions, bool HasConflicts)> GetApplicableDefinitions(
         int tenantId,
         SaveRecordDto dto,
         CancellationToken cancellationToken)
@@ -187,7 +200,7 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
             .Any(group => group.Select(dependency => dependency.RequiredOverride).Distinct().Count() > 1);
 
         if (conflictingRules)
-            throw new InvalidOperationException("Conflicting conditional required rules are configured for a field.");
+            return ([], true);
 
         var requiredOverrides = matches
             .Where(dependency => dependency.RequiredOverride.HasValue)
@@ -199,8 +212,7 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
             .Where(definition => definition.TenantId == tenantId && ids.Contains(definition.Id))
             .ToListAsync(cancellationToken);
 
-        // Return detached copies with the effective Required value applied for this request.
-        return definitions.Select(definition => new DynamicFieldDefinition
+        var effectiveDefinitions = definitions.Select(definition => new DynamicFieldDefinition
         {
             Id = definition.Id,
             TenantId = definition.TenantId,
@@ -215,6 +227,8 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
             DisplayOrder = definition.DisplayOrder,
             OptionsJson = definition.OptionsJson
         }).ToList();
+
+        return (effectiveDefinitions, false);
     }
 
     private ProblemDetails CreateProblem(int status, string title, string detail, string code)
