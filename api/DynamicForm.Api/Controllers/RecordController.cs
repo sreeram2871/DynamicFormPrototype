@@ -10,7 +10,7 @@ namespace DynamicForm.Api.Controllers;
 
 [ApiController]
 [Route("api/record")]
-public sealed class RecordController(AppDbContext db) : ControllerBase
+public sealed class RecordController(AppDbContext db, ILogger<RecordController> logger) : ControllerBase
 {
     [HttpGet]
     [HttpGet("/api/form-record")]
@@ -132,14 +132,14 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
                 .Where(definition => definition.Required)
                 .Where(definition => !submittedFields.Any(field =>
                     field.Label == definition.Label && !string.IsNullOrWhiteSpace(field.Value)))
-                .Select(definition => definition.Title)
+                .Select(definition => new { definition.Label, definition.Title })
                 .ToList();
 
             if (missingRequiredFields.Count > 0)
             {
                 var errors = missingRequiredFields.ToDictionary(
-                    title => title,
-                    _ => new[] { "This field is required for the current selections." });
+                    field => field.Label,
+                    field => new[] { `${field.Title} is required for the current selections.` });
                 var validation = new ValidationProblemDetails(errors)
                 {
                     Type = "https://example.invalid/problems/validation",
@@ -155,6 +155,9 @@ public sealed class RecordController(AppDbContext db) : ControllerBase
 
         dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
         await db.SaveChangesAsync(cancellationToken);
+        logger.LogInformation(
+            "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",
+            record.Id, tenantId, isStatic ? "static" : "dynamic");
         return Ok(record.ToDto(allDefinitions));
     }
 
