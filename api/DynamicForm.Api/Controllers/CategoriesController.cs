@@ -15,6 +15,7 @@ public sealed class CategoriesController(AppDbContext db) : ControllerBase
 
     [HttpGet]
     [ProducesResponseType(typeof(PagedResponseDto<CategoryDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PagedResponseDto<CategoryDto>>> GetCategories(
         [FromQuery] int page = 1,
         [FromQuery] int limit = DefaultPageSize,
@@ -40,6 +41,8 @@ public sealed class CategoriesController(AppDbContext db) : ControllerBase
 
     [HttpGet("{parentCategoryId:int}/dependent-options")]
     [ProducesResponseType(typeof(PagedResponseDto<DependentOptionDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<PagedResponseDto<DependentOptionDto>>> GetDependentOptions(
         int parentCategoryId,
         [FromQuery] int page = 1,
