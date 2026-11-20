@@ -6,7 +6,10 @@ namespace DynamicForm.Api.Mapping;
 
 internal static class DynamicFieldDefinitionMapping
 {
-    public static DynamicFieldDefinitionDto ToDto(this DynamicFieldDefinition definition, int? displayOrder = null)
+    public static DynamicFieldDefinitionDto ToDto(
+        this DynamicFieldDefinition definition,
+        int? displayOrder = null,
+        bool? requiredOverride = null)
     {
         List<string>? options = null;
         if (!string.IsNullOrWhiteSpace(definition.OptionsJson))
@@ -17,7 +20,6 @@ internal static class DynamicFieldDefinitionMapping
             }
             catch (JsonException)
             {
-                // Invalid optional option metadata must not prevent the rest of the form loading.
                 options = [];
             }
         }
@@ -28,7 +30,7 @@ internal static class DynamicFieldDefinitionMapping
             definition.Title,
             definition.Type,
             definition.Format,
-            definition.Required,
+            requiredOverride ?? definition.Required,
             definition.DefaultValue,
             options,
             displayOrder ?? definition.DisplayOrder);

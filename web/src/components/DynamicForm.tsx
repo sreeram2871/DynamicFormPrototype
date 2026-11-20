@@ -1,17 +1,20 @@
+import { DependentDropdown } from './DependentDropdown'
 import { DynamicField } from './DynamicField'
 import { ListField } from './ListField'
 import { OptionsField } from './OptionsField'
 import { TextField } from './TextField'
-import type { FormConfig, DynamicFieldConfig } from '../types/formConfig'
+import type { DependentOption, FormConfig, DynamicFieldConfig } from '../types/formConfig'
 import type { FormValues } from '../types/formRecord'
 
 interface DynamicFormProps {
   config: FormConfig
   values: FormValues
   visibleDynamicFields: DynamicFieldConfig[]
+  dependentOptions: DependentOption[]
   isStatic: boolean
   saving: boolean
   loadingDependencies: boolean
+  loadingDependentOptions: boolean
   onChange: (key: string, value: string) => void
   onSubmit: () => void
 }
@@ -20,26 +23,62 @@ export function DynamicForm({
   config,
   values,
   visibleDynamicFields,
+  dependentOptions,
   isStatic,
   saving,
   loadingDependencies,
+  loadingDependentOptions,
   onChange,
   onSubmit,
 }: DynamicFormProps) {
-  const nameField = config.fields.find((field) => field.key === 'name')
-  const categoryField = config.fields.find((field) => field.key === 'category')
-  const priorityField = config.fields.find((field) => field.key === 'priority')
-
   return (
     <form
+      noValidate
       onSubmit={(event) => {
         event.preventDefault()
         onSubmit()
       }}
     >
-      {nameField && <TextField field={nameField} value={values.name ?? ''} onChange={onChange} />}
-      {categoryField && <ListField field={categoryField} value={values.category ?? ''} onChange={onChange} />}
-      {priorityField && <OptionsField field={priorityField} value={values.priority ?? ''} onChange={onChange} />}
+      {config.fields.map((field) => {
+        const value = values[field.key] ?? ''
+
+        if (field.type === 'text') {
+          return <TextField key={field.key} field={field} value={value} onChange={onChange} />
+        }
+
+        if (field.type === 'list') {
+          const options = field.optionsSource === 'categories'
+            ? config.categories.map((category) => ({
+                value: String(category.id),
+                label: category.name,
+              }))
+            : undefined
+
+          return (
+            <ListField
+              key={field.key}
+              field={field}
+              value={value}
+              onChange={onChange}
+              options={options}
+            />
+          )
+        }
+
+        if (field.type === 'options') {
+          return <OptionsField key={field.key} field={field} value={value} onChange={onChange} />
+        }
+
+        return null
+      })}
+
+      <DependentDropdown
+        value={values.categoryDependentOptionId ?? ''}
+        options={dependentOptions}
+        disabled={!values.category}
+        loading={loadingDependentOptions}
+        onChange={(value) => onChange('categoryDependentOptionId', value)}
+      />
 
       {!isStatic && (
         <section aria-label="Conditional fields">
@@ -58,8 +97,16 @@ export function DynamicForm({
         </section>
       )}
 
-      <button type="submit" disabled={saving || loadingDependencies} aria-busy={saving || loadingDependencies}>
-        {saving ? 'Saving...' : loadingDependencies ? 'Updating fields...' : 'Save'}
+      <button
+        type="submit"
+        disabled={saving || loadingDependencies || loadingDependentOptions}
+        aria-busy={saving || loadingDependencies || loadingDependentOptions}
+      >
+        {saving
+          ? 'Saving...'
+          : loadingDependencies || loadingDependentOptions
+            ? 'Updating fields...'
+            : 'Save'}
       </button>
     </form>
   )

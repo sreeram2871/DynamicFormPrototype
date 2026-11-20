@@ -3,7 +3,6 @@ using DynamicForm.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
-using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 #nullable disable
 
@@ -19,6 +18,37 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("ProductVersion", "10.0.15")
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("DynamicForm.Api.Models.Category", b =>
+        {
+            b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
+            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+            b.Property<bool>("IsActive").ValueGeneratedOnAdd().HasColumnType("bit").HasDefaultValue(true);
+            b.Property<string>("Name").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+            b.Property<int>("TenantId").HasColumnType("int");
+            b.HasKey("Id");
+            b.HasAlternateKey("TenantId", "Id").HasName("AK_Categories_TenantId_Id");
+            b.HasIndex("TenantId", "Name").IsUnique();
+            b.ToTable("Categories");
+        });
+
+        modelBuilder.Entity("DynamicForm.Api.Models.CategoryDependentOption", b =>
+        {
+            b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
+            SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+            b.Property<int>("DisplayOrder").HasColumnType("int");
+            b.Property<bool>("IsActive").ValueGeneratedOnAdd().HasColumnType("bit").HasDefaultValue(true);
+            b.Property<string>("OptionLabel").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
+            b.Property<string>("OptionValue").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+            b.Property<int>("ParentCategoryId").HasColumnType("int");
+            b.Property<int>("TenantId").HasColumnType("int");
+            b.HasKey("Id");
+            b.HasAlternateKey("TenantId", "ParentCategoryId", "Id")
+                .HasName("AK_CategoryDependentOptions_Tenant_Parent_Id");
+            b.HasIndex("TenantId", "ParentCategoryId", "OptionValue").IsUnique();
+            b.HasIndex("TenantId", "ParentCategoryId", "IsActive", "DisplayOrder");
+            b.ToTable("CategoryDependentOptions");
+        });
 
         modelBuilder.Entity("DynamicForm.Api.Models.DynamicFieldDefinition", b =>
         {
@@ -47,6 +77,7 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
             b.Property<int>("DynamicFieldDefinitionId").HasColumnType("int");
             b.Property<bool>("IsActive").ValueGeneratedOnAdd().HasColumnType("bit").HasDefaultValue(true);
             b.Property<string>("ParentFieldKey").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+            b.Property<bool?>("RequiredOverride").HasColumnType("bit");
             b.Property<int>("TenantId").HasColumnType("int");
             b.Property<string>("TriggerValue").IsRequired().HasMaxLength(200).HasColumnType("nvarchar(200)");
             b.HasKey("Id");
@@ -72,15 +103,30 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         modelBuilder.Entity("DynamicForm.Api.Models.FormRecord", b =>
         {
             b.Property<int>("Id").HasColumnType("int");
+            b.Property<int?>("CategoryDependentOptionId").HasColumnType("int");
+            b.Property<int?>("CategoryId").HasColumnType("int");
             b.Property<string>("Category").IsRequired().HasColumnType("nvarchar(max)");
             b.Property<string>("Name").IsRequired().HasColumnType("nvarchar(max)");
             b.Property<string>("Priority").IsRequired().HasColumnType("nvarchar(max)");
+            b.Property<string>("StudentStatus").IsRequired().ValueGeneratedOnAdd()
+                .HasMaxLength(20).HasColumnType("nvarchar(20)").HasDefaultValue("Yes");
             b.Property<int>("TenantId").HasColumnType("int");
             b.HasKey("Id");
             b.HasIndex("TenantId").IsUnique();
+            b.HasIndex("TenantId", "CategoryId");
+            b.HasIndex("TenantId", "CategoryId", "CategoryDependentOptionId");
             b.ToTable("FormRecords");
         });
 
+        modelBuilder.Entity("DynamicForm.Api.Models.CategoryDependentOption", b =>
+        {
+            b.HasOne("DynamicForm.Api.Models.Category", null)
+                .WithMany("DependentOptions")
+                .HasForeignKey("TenantId", "ParentCategoryId")
+                .HasPrincipalKey("TenantId", "Id")
+                .OnDelete(DeleteBehavior.Restrict)
+                .IsRequired();
+        });
         modelBuilder.Entity("DynamicForm.Api.Models.DynamicFieldDependency", b =>
         {
             b.HasOne("DynamicForm.Api.Models.DynamicFieldDefinition", null)
@@ -105,7 +151,21 @@ partial class AppDbContextModelSnapshot : ModelSnapshot
         });
         modelBuilder.Entity("DynamicForm.Api.Models.FormRecord", b =>
         {
+            b.HasOne("DynamicForm.Api.Models.Category", null)
+                .WithMany()
+                .HasForeignKey("TenantId", "CategoryId")
+                .HasPrincipalKey("TenantId", "Id")
+                .OnDelete(DeleteBehavior.Restrict);
+            b.HasOne("DynamicForm.Api.Models.CategoryDependentOption", null)
+                .WithMany()
+                .HasForeignKey("TenantId", "CategoryId", "CategoryDependentOptionId")
+                .HasPrincipalKey("TenantId", "ParentCategoryId", "Id")
+                .OnDelete(DeleteBehavior.Restrict);
             b.Navigation("DynamicFieldValues");
+        });
+        modelBuilder.Entity("DynamicForm.Api.Models.Category", b =>
+        {
+            b.Navigation("DependentOptions");
         });
 #pragma warning restore 612, 618
     }

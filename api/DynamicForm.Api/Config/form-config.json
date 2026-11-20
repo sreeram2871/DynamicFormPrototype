@@ -1,8 +1,9 @@
 {
-  "controllingFields": ["category", "priority"],
+  "controllingFields": ["category", "priority", "studentStatus", "designation"],
   "fields": [
     { "key": "name", "label": "Name", "type": "text", "required": true, "default": "" },
-    { "key": "category", "label": "Category", "type": "list", "required": true, "default": "General", "options": ["General", "Finance", "Operations"] },
-    { "key": "priority", "label": "Priority", "type": "options", "required": true, "default": "Medium", "options": ["Low", "Medium", "High"] }
+    { "key": "category", "label": "Category", "type": "list", "required": true, "default": "General", "optionsSource": "categories", "options": ["General", "Finance", "Operations"] },
+    { "key": "priority", "label": "Priority", "type": "options", "required": true, "default": "Medium", "options": ["Low", "Medium", "High"] },
+    { "key": "studentStatus", "label": "Are you a student?", "type": "options", "required": true, "default": "Yes", "options": ["Yes", "No"] }
   ]
 }

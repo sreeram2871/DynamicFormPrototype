@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DynamicForm.Api.Data;
 using DynamicForm.Api.Dtos;
 using DynamicForm.Api.Mapping;
@@ -10,94 +11,285 @@ namespace DynamicForm.Api.Controllers;
 
 [ApiController]
 [Route("api/record")]
-public sealed class RecordController(AppDbContext db) : ControllerBase
+public sealed class RecordController(AppDbContext db, ILogger<RecordController> logger) : ControllerBase
 {
     [HttpGet]
     [HttpGet("/api/form-record")]
-    public async Task<ActionResult<FormRecordDto>> Get()
+    [HttpGet("/api/v1/form-records/current")]
+    [ProducesResponseType(typeof(FormRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<FormRecordDto>> Get(CancellationToken cancellationToken)
     {
         var tenantId = HttpContext.GetTenantId();
         var record = await db.FormRecords
             .Include(r => r.DynamicFieldValues)
-            .FirstOrDefaultAsync(r => r.TenantId == tenantId);
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.TenantId == tenantId, cancellationToken);
 
         if (record is null)
-            return NotFound();
+            return NotFound(CreateProblem(StatusCodes.Status404NotFound,
+                "Form record not found", "No form record exists for the current tenant.", "FORM_RECORD_NOT_FOUND"));
 
-        var definitions = await GetDefinitions(tenantId);
-        return record.ToDto(definitions);
+        var definitions = await GetDefinitions(tenantId, cancellationToken);
+        return Ok(record.ToDto(definitions));
     }
 
     [HttpPut]
+    [HttpPut("/api/v1/form-records/current")]
     [HttpPost("/api/form-record/save")]
+    [Consumes("application/json")]
+    [ProducesResponseType(typeof(FormRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(FormRecordDto), StatusCodes.Status201Created)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<FormRecordDto>> Put(
         SaveRecordDto dto,
-        [FromQuery(Name = "static")] bool isStatic = true)
+        [FromQuery(Name = "static")] bool isStatic = true,
+        CancellationToken cancellationToken = default)
     {
         var tenantId = HttpContext.GetTenantId();
+
+        if (dto.StudentStatus is not ("Yes" or "No"))
+            return UnprocessableEntity(CreateProblem(StatusCodes.Status422UnprocessableEntity,
+                "Invalid student status", "StudentStatus must be either 'Yes' or 'No'.", "INVALID_STUDENT_STATUS"));
+
+        var category = dto.CategoryId.HasValue
+            ? await db.Categories.FirstOrDefaultAsync(c =>
+                c.Id == dto.CategoryId.Value && c.TenantId == tenantId && c.IsActive, cancellationToken)
+            : await db.Categories.FirstOrDefaultAsync(c =>
+                c.Name == dto.Category && c.TenantId == tenantId && c.IsActive, cancellationToken);
+
+        if (category is null)
+            return UnprocessableEntity(CreateProblem(StatusCodes.Status422UnprocessableEntity,
+                "Invalid category", "The selected category does not exist for the current tenant.", "CATEGORY_NOT_FOUND"));
+
+        if (dto.CategoryDependentOptionId.HasValue)
+        {
+            var childBelongsToCategory = await db.CategoryDependentOptions.AnyAsync(option =>
+                option.Id == dto.CategoryDependentOptionId.Value &&
+                option.TenantId == tenantId &&
+                option.ParentCategoryId == category.Id &&
+                option.IsActive,
+                cancellationToken);
+
+            if (!childBelongsToCategory)
+                return UnprocessableEntity(CreateProblem(StatusCodes.Status422UnprocessableEntity,
+                    "Invalid dependent option",
+                    "The selected dependent option does not belong to the selected parent category.",
+                    "DEPENDENT_OPTION_PARENT_MISMATCH"));
+        }
+
+        dto = dto with { Category = category.Name, CategoryId = category.Id };
+
         var record = await db.FormRecords
             .Include(r => r.DynamicFieldValues)
-            .FirstOrDefaultAsync(r => r.TenantId == tenantId);
+            .FirstOrDefaultAsync(r => r.TenantId == tenantId, cancellationToken);
 
+        var isNewRecord = record is null;
         if (record is null)
         {
-            var nextId = await db.FormRecords.MaxAsync(r => (int?)r.Id) ?? 0;
+            var nextId = await db.FormRecords.MaxAsync(r => (int?)r.Id, cancellationToken) ?? 0;
             record = new FormRecord { Id = nextId + 1, TenantId = tenantId };
             db.FormRecords.Add(record);
         }
 
-        var allDefinitions = await GetDefinitions(tenantId);
-        var applicableDefinitions = isStatic
-            ? new List<DynamicFieldDefinition>()
-            : await GetApplicableDefinitions(tenantId, dto.Category, dto.Priority);
+        var allDefinitions = await GetDefinitions(tenantId, cancellationToken);
+        List<DynamicFieldDefinition> applicableDefinitions;
+
+        if (isStatic)
+        {
+            applicableDefinitions = new List<DynamicFieldDefinition>();
+        }
+        else
+        {
+            var applicableResult = await GetApplicableDefinitions(tenantId, dto, cancellationToken);
+            if (applicableResult.HasConflicts)
+                return Conflict(CreateProblem(
+                    StatusCodes.Status409Conflict,
+                    "Conflicting conditional rules",
+                    "Conflicting mandatory rules are configured for one or more fields.",
+                    "CONFLICTING_FIELD_RULES"));
+
+            applicableDefinitions = applicableResult.Definitions;
+        }
 
         if (!isStatic)
         {
             var submittedFields = dto.DynamicFields ?? [];
+            var applicableLabels = applicableDefinitions.Select(definition => definition.Label)
+                .ToHashSet(StringComparer.Ordinal);
+
+            var invalidFields = submittedFields
+                .Where(field => !applicableLabels.Contains(field.Label))
+                .Select(field => field.Label)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+            if (invalidFields.Count > 0)
+            {
+                var problem = CreateProblem(StatusCodes.Status422UnprocessableEntity,
+                    "Fields are not applicable",
+                    "One or more submitted fields are not applicable to the current selections.",
+                    "FIELD_NOT_APPLICABLE");
+                problem.Extensions["fields"] = invalidFields;
+                return UnprocessableEntity(problem);
+            }
+
+            var invalidOption = submittedFields
+                .Where(field => !string.IsNullOrWhiteSpace(field.Value))
+                .Select(field => new
+                {
+                    Field = field,
+                    Definition = applicableDefinitions.First(definition => definition.Label == field.Label)
+                })
+                .FirstOrDefault(item =>
+                {
+                    if (string.IsNullOrWhiteSpace(item.Definition.OptionsJson))
+                        return false;
+
+                    try
+                    {
+                        var allowedValues = JsonSerializer.Deserialize<List<string>>(item.Definition.OptionsJson);
+                        return allowedValues is not null &&
+                               !allowedValues.Contains(item.Field.Value!, StringComparer.Ordinal);
+                    }
+                    catch (JsonException)
+                    {
+                        return true;
+                    }
+                });
+
+            if (invalidOption is not null)
+            {
+                var problem = CreateProblem(StatusCodes.Status422UnprocessableEntity,
+                    "Invalid field option",
+                    $"'{invalidOption.Field.Value}' is not a configured option for {invalidOption.Definition.Title}.",
+                    "INVALID_FIELD_OPTION");
+                problem.Extensions["field"] = invalidOption.Field.Label;
+                return UnprocessableEntity(problem);
+            }
+
             var missingRequiredFields = applicableDefinitions
                 .Where(definition => definition.Required)
                 .Where(definition => !submittedFields.Any(field =>
                     field.Label == definition.Label && !string.IsNullOrWhiteSpace(field.Value)))
-                .Select(definition => definition.Title)
+                .Select(definition => new { definition.Label, definition.Title })
                 .ToList();
 
             if (missingRequiredFields.Count > 0)
             {
-                foreach (var title in missingRequiredFields)
-                    ModelState.AddModelError("DynamicFields", $"{title} is required.");
-
-                return ValidationProblem(ModelState);
+                var errors = missingRequiredFields.ToDictionary(
+                    field => field.Label,
+                    field => new[] { `${field.Title} is required for the current selections.` });
+                var validation = new ValidationProblemDetails(errors)
+                {
+                    Type = "https://example.invalid/problems/validation",
+                    Title = "Validation failed",
+                    Status = StatusCodes.Status422UnprocessableEntity,
+                    Detail = "Please fill in all mandatory fields before saving.",
+                    Instance = HttpContext.Request.Path
+                };
+                validation.Extensions["code"] = "VALIDATION_FAILED";
+                return UnprocessableEntity(validation);
             }
         }
 
         dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
-        await db.SaveChangesAsync();
-        return record.ToDto(allDefinitions);
+        await db.SaveChangesAsync(cancellationToken);
+        logger.LogInformation(
+            "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",
+            record.Id, tenantId, isStatic ? "static" : "dynamic");
+        var response = record.ToDto(allDefinitions);
+        return isNewRecord
+            ? Created("/api/v1/form-records/current", response)
+            : Ok(response);
     }
 
-    private async Task<List<DynamicFieldDefinition>> GetDefinitions(int tenantId) =>
+    private async Task<List<DynamicFieldDefinition>> GetDefinitions(
+        int tenantId,
+        CancellationToken cancellationToken) =>
         await db.DynamicFieldDefinitions
             .Where(d => d.TenantId == tenantId)
             .OrderBy(d => d.DisplayOrder)
-            .ToListAsync();
+            .ToListAsync(cancellationToken);
 
-    private async Task<List<DynamicFieldDefinition>> GetApplicableDefinitions(
+    private async Task<(List<DynamicFieldDefinition> Definitions, bool HasConflicts)> GetApplicableDefinitions(
         int tenantId,
-        string category,
-        string priority)
+        SaveRecordDto dto,
+        CancellationToken cancellationToken)
     {
-        var definitionIds = await db.DynamicFieldDependencies
-            .Where(dependency =>
-                dependency.TenantId == tenantId &&
-                dependency.IsActive &&
-                ((dependency.ParentFieldKey == "priority" && dependency.TriggerValue == priority) ||
-                 (dependency.ParentFieldKey == "category" && dependency.TriggerValue == category)))
-            .Select(dependency => dependency.DynamicFieldDefinitionId)
-            .Distinct()
-            .ToListAsync();
+        var selectedValues = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["category"] = dto.Category,
+            ["priority"] = dto.Priority,
+            ["studentStatus"] = dto.StudentStatus
+        };
 
-        return await db.DynamicFieldDefinitions
-            .Where(definition => definition.TenantId == tenantId && definitionIds.Contains(definition.Id))
-            .ToListAsync();
+        foreach (var field in dto.DynamicFields ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(field.Value))
+                selectedValues[field.Label] = field.Value;
+        }
+
+        var dependencies = await db.DynamicFieldDependencies.AsNoTracking()
+            .Where(dependency => dependency.TenantId == tenantId && dependency.IsActive)
+            .ToListAsync(cancellationToken);
+
+        var matches = dependencies
+            .Where(dependency =>
+                selectedValues.TryGetValue(dependency.ParentFieldKey, out var selectedValue) &&
+                string.Equals(selectedValue, dependency.TriggerValue, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+
+        var conflictingRules = matches
+            .Where(dependency => dependency.RequiredOverride.HasValue)
+            .GroupBy(dependency => dependency.DynamicFieldDefinitionId)
+            .Any(group => group.Select(dependency => dependency.RequiredOverride).Distinct().Count() > 1);
+
+        if (conflictingRules)
+            return ([], true);
+
+        var requiredOverrides = matches
+            .Where(dependency => dependency.RequiredOverride.HasValue)
+            .GroupBy(dependency => dependency.DynamicFieldDefinitionId)
+            .ToDictionary(group => group.Key, group => group.First().RequiredOverride);
+
+        var ids = matches.Select(dependency => dependency.DynamicFieldDefinitionId).Distinct().ToList();
+        var definitions = await db.DynamicFieldDefinitions
+            .Where(definition => definition.TenantId == tenantId && ids.Contains(definition.Id))
+            .ToListAsync(cancellationToken);
+
+        var effectiveDefinitions = definitions.Select(definition => new DynamicFieldDefinition
+        {
+            Id = definition.Id,
+            TenantId = definition.TenantId,
+            Label = definition.Label,
+            Title = definition.Title,
+            Type = definition.Type,
+            Format = definition.Format,
+            Required = requiredOverrides.TryGetValue(definition.Id, out var required)
+                ? required ?? definition.Required
+                : definition.Required,
+            DefaultValue = definition.DefaultValue,
+            DisplayOrder = definition.DisplayOrder,
+            OptionsJson = definition.OptionsJson
+        }).ToList();
+
+        return (effectiveDefinitions, false);
+    }
+
+    private ProblemDetails CreateProblem(int status, string title, string detail, string code)
+    {
+        var problem = new ProblemDetails
+        {
+            Type = $"https://example.invalid/problems/{code.ToLowerInvariant().Replace('_', '-')}",
+            Title = title,
+            Status = status,
+            Detail = detail,
+            Instance = HttpContext.Request.Path
+        };
+        problem.Extensions["code"] = code;
+        return problem;
     }
 }

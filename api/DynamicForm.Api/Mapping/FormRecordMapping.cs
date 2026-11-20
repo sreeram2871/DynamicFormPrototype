@@ -5,11 +5,12 @@ namespace DynamicForm.Api.Mapping;
 
 internal static class FormRecordMapping
 {
-    // Return every tenant-owned dynamic value, including currently hidden fields.
-    // The frontend needs these values to restore a field if it becomes visible again.
     public static FormRecordDto ToDto(this FormRecord record, IReadOnlyList<DynamicFieldDefinition> definitions) => new(
         record.Name,
         record.Category,
+        record.CategoryId,
+        record.CategoryDependentOptionId,
+        record.StudentStatus,
         record.Priority,
         definitions
             .Select(definition => new DynamicFieldDto(
@@ -19,7 +20,8 @@ internal static class FormRecordMapping
                 definition.Format))
             .ToList());
 
-    // Only applicable fields are accepted in dynamic mode. Hidden values are left untouched.
+    // Only applicable fields are updated. Hidden values remain in storage so they can be
+    // restored if the user later selects a parent value that makes them visible again.
     public static void ApplyTo(
         this SaveRecordDto dto,
         FormRecord record,
@@ -29,6 +31,9 @@ internal static class FormRecordMapping
     {
         record.Name = dto.Name;
         record.Category = dto.Category;
+        record.CategoryId = dto.CategoryId;
+        record.CategoryDependentOptionId = dto.CategoryDependentOptionId;
+        record.StudentStatus = dto.StudentStatus;
         record.Priority = dto.Priority;
 
         if (!includeDynamicFields)
