@@ -1,4 +1,5 @@
 import type { FieldProps } from './fieldProps'
+import { RequiredMark } from './RequiredMark'
 
 export function ListField({ field, value, onChange, options }: FieldProps) {
   const selectOptions = options ?? (field.options ?? []).map((option) => ({
@@ -8,7 +9,10 @@ export function ListField({ field, value, onChange, options }: FieldProps) {
 
   return (
     <div className="field">
-      <label htmlFor={field.key}>{field.label}</label>
+      <label htmlFor={field.key}>
+        {field.label}
+        <RequiredMark required={field.required} />
+      </label>
       <select
         id={field.key}
         value={value}
