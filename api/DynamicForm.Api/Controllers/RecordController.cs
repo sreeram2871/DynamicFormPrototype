@@ -39,6 +39,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
     [HttpPost("/api/form-record/save")]
     [Consumes("application/json")]
     [ProducesResponseType(typeof(FormRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(FormRecordDto), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
@@ -85,6 +86,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             .Include(r => r.DynamicFieldValues)
             .FirstOrDefaultAsync(r => r.TenantId == tenantId, cancellationToken);
 
+        var isNewRecord = record is null;
         if (record is null)
         {
             var nextId = await db.FormRecords.MaxAsync(r => (int?)r.Id, cancellationToken) ?? 0;
@@ -198,7 +200,10 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         logger.LogInformation(
             "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",
             record.Id, tenantId, isStatic ? "static" : "dynamic");
-        return Ok(record.ToDto(allDefinitions));
+        var response = record.ToDto(allDefinitions);
+        return isNewRecord
+            ? Created("/api/v1/form-records/current", response)
+            : Ok(response);
     }
 
     private async Task<List<DynamicFieldDefinition>> GetDefinitions(
