@@ -1,101 +1,157 @@
-# Business Requirements Document: Tenant-Aware Dynamic Form Prototype
+# Business Requirements Document: Dynamic Form Prototype
 
-**Document version:** 0.3  
-**Date:** 20 November 2026  
-**Status:** Draft for review  
-**Application:** DynamicFormPrototype  
-**Environment:** Local development prototype  
-**Technology stack:** React + TypeScript, ASP.NET Core Web API (.NET 10), EF Core 10, SQL Server
-
----
+Draft v0.1 · 11 November 2026 · Local prototype
 
 ## 1. Purpose and overview
 
-This document defines the requirements for a configuration-driven dynamic form. The form renders fields using configuration returned by the API and persists values in SQL Server.
+This document describes the business requirements for a small prototype web page that captures a few details in a form and saves them to a database. A JSON configuration returned by the API describes which fields the page renders, so the user interface can change at runtime without changing the page code. A query parameter on page load, `static`, decides whether two extra fields (Expiry date and Expiry time) are shown.
 
-Version 0.3 extends the existing form requirements with two scenarios:
+The prototype is for local use only and is intentionally kept simple.
 
-1. **Cascading dependent dropdowns:** selecting a parent category (for example, Operation) loads a child dropdown using the selected parent's ID. Clearing or changing the parent resets the child selection.
-2. **Conditional visibility and mandatory validation:** a response such as Student = Yes/No determines whether employment-related fields are shown. A selected designation such as Architect or Other can make the next dependent dropdown mandatory.
+## 2. Scope
 
-All dropdown relationships and conditional validation rules must be data-driven and retrieved through APIs. React must not hardcode tenant-specific option mappings or business conditions.
+**In scope**
 
-The existing static/dynamic page mode remains supported. A request using `?static=true` shows the static fields; `?static=false` enables the configured dynamic fields. A missing parameter defaults to static mode.
+- One form page with text, list and options fields.
+- Loading and saving a single record to a SQL database.
+- A JSON field configuration, served by an API endpoint, that drives which fields render.
+- Static and dynamic page modes controlled by the `static` query parameter.
+- A success notification after a save.
 
-## 2. Business objectives
+**Out of scope**
 
-- Render configured static and dynamic fields.
-- Load child dropdown options using a selected parent category ID.
-- Reset dependent dropdown values and options when a parent changes or is cleared.
-- Show or hide fields according to parent selections.
-- Change a field's mandatory status according to configured conditions.
-- Validate applicable mandatory fields before saving and show a clear warning when values are missing.
-- Keep tenant-specific configurations isolated.
-- Use versioned, resource-oriented REST APIs with consistent validation and error responses.
-- Preserve previously saved values for fields that are temporarily hidden, unless a specific requirement says they must be cleared.
+- Login, authentication and user roles.
+- A list or table of saved records.
+- Field validation beyond default required rules.
+- An admin screen for editing the JSON configuration.
+- Deployment, hosting and any external system integration.
 
-## 3. Scope
+## 3. Users and permissions
 
-### 3.1 In scope
+- There is one kind of user: anyone who opens the page.
+- Any user can view and change the data. There are no roles and no restricted areas.
+- Whoever maintains the JSON configuration does so outside the page (for example, directly in the database or API code). No user-facing configuration screen is required.
 
-- One local form page.
-- Static fields including Name, Category and Priority (subject to the existing prototype configuration).
-- Dynamic fields described by API configuration.
-- Static and dynamic modes controlled by the `static` query parameter.
-- Existing form-record retrieval and create/update behaviour.
-- Tenant-aware field definitions, dropdown options and dependency rules.
-- Parent-child dropdown option lookup by parent ID.
-- Dependent dropdown reset when the parent is changed or cleared.
-- Conditional field visibility and mandatory status.
-- Client-side and server-side validation of currently applicable required fields.
-- Warning message and prevention of save when required values are missing.
-- SQL Server persistence and Swagger/OpenAPI documentation.
+## 4. Functional requirements
 
-### 3.2 Out of scope
+### 4.1 Form fields
 
-- Authentication and authorization (OAuth, JWT, roles or policies).
-- Caching, ETags and distributed cache.
-- Rate limiting.
-- API gateway, circuit breakers, gRPC, GraphQL, event-driven integration and HATEOAS.
-- Admin UI for editing configuration.
-- External integrations and production hosting.
-- Complex condition groups with AND/OR expressions in the first implementation.
+The form contains a small set of base fields shown in every mode, plus two dynamic-only fields.
 
-## 4. Users and tenant context
+| Field | Type | Shown in |
+| --- | --- | --- |
+| Name (sample) | Text | Static and dynamic |
+| Category (sample) | List (dropdown) | Static and dynamic |
+| Priority (sample) | Options (radio buttons) | Static and dynamic |
+| Expiry date | Date | Dynamic only |
+| Expiry time | Time | Dynamic only |
 
-The prototype has no login or role management. Tenant context must still be supplied/resolved by the application's existing local configuration mechanism. A request must not be allowed to combine a parent from one tenant with child options or field definitions from another tenant.
+The three base fields are sample fields chosen for the prototype and can be renamed or replaced without changing the requirements.
 
-The exact tenant-resolution mechanism is an implementation decision to confirm against the current code. Do not assume that a caller-supplied TenantId is trusted in a future authenticated deployment.
+### 4.2 Page load workflow
 
-## 5. Existing form concepts and data
+1. The page requests the field configuration from the API.
+2. The page requests the single record from the API.
+3. If the record exists, the form is filled with its values so the user can edit it.
+4. If no record exists, the form starts blank (with default values from the configuration).
+5. The page renders the fields listed in the configuration for the current mode.
 
-The current prototype contains a form record with static values and configured dynamic fields. The current repository's end-to-end documentation describes a single record with Id = 1 and dynamic presentation fields backed by explicit columns. This is the current implementation limitation, not a claim that arbitrary new dynamic values are already schema-less.
+### 4.3 Static and dynamic modes
 
-The requirements below describe the target extension. Before implementing persistence, inspect current entities and migrations and decide whether to extend the single-record schema or introduce the tenant-aware normalized tables described here. Do not silently mix the two persistence models.
+- `?static=true`: the page renders the base fields only. Expiry date and Expiry time are not shown.
+- `?static=false`: the page renders the base fields and the two dynamic-only fields.
 
-### 5.1 Existing form record
+The original request used `?static=true` for both cases. This document assumes the dynamic mode uses `static=false`. If the parameter is missing, the page uses static mode.
 
-The current prototype stores Name, Category and Priority and includes ExpiryDate and ExpiryTimeUtc. Existing static-mode behaviour must remain: saving in static mode must not overwrite or clear previously stored dynamic-only values.
+### 4.4 Save workflow
 
-### 5.2 Field definitions
+1. The user edits the form and selects Save.
+2. The page sends the values to the API.
+3. The API creates the record if none exists, or updates the existing record.
+4. On success, the page shows a success notification and keeps the saved values on screen.
+5. In static mode, values previously saved for Expiry date and Expiry time are left unchanged in the database.
 
-A field definition describes the field's key, label/title, control type, format, default value, required behaviour and display order. Dropdown and radio fields also need a source of options or an API-backed option configuration.
+### 4.5 JSON field configuration
 
-### 5.3 Dynamic field values
+The API returns a JSON object that describes the fields. The page builds its form from this object. Each field entry has an identifier, a label, a type, a default value, a required flag and a flag marking it as dynamic-only.
 
-The persistence model must associate a saved value with the form record and field definition. Where the application is upgraded to support arbitrary configured fields, use stable field-definition identifiers rather than relying only on display labels.
+```json
+{
+  "fields": [
+    { "key": "name", "label": "Name", "type": "text", "required": true, "default": "", "dynamicOnly": false },
+    { "key": "category", "label": "Category", "type": "list", "required": true, "default": "General", "options": ["General", "Finance", "Operations"], "dynamicOnly": false },
+    { "key": "priority", "label": "Priority", "type": "options", "required": true, "default": "Medium", "options": ["Low", "Medium", "High"], "dynamicOnly": false },
+    { "key": "expiryDate", "label": "Expiry date", "type": "date", "required": false, "default": null, "dynamicOnly": true },
+    { "key": "expiryTime", "label": "Expiry time", "type": "time", "required": false, "default": null, "dynamicOnly": true }
+  ]
+}
+```
 
-### 5.4 Tenant isolation
+Fields in the configuration have default values, so a field added later still works with the existing record.
 
-Every tenant-scoped configuration and value query must apply the tenant constraint. Child field definitions and dropdown options must belong to the same tenant as the parent rule and form record.
+## 5. Business rules and constraints
 
-## 6. Requirement A: cascading dependent dropdowns
+- Only one record exists in the system. Every load and save works on that record.
+- Base fields are required by default. Expiry date and Expiry time are optional.
+- No further validation is required for now (for example, there is no rule that the expiry must be in the future).
+- Expiry time is stored in UTC.
+- Fields defined in the JSON configuration have default values.
+- The solution must stay simple. Avoid extra layers, patterns or features that the prototype does not need.
 
-### 6.1 Description
+## 6. Technical constraints
 
-The form must support a parent dropdown and a dependent child dropdown. When the user selects a parent option, the client obtains that option's ID and requests the corresponding child options from the API.
+- Back end: .NET Web API using controllers.
+- Front end: React.
+- Database: SQL.
+- Runs locally on the developer's machine only.
 
-Example parent options:
+## 7. Integration requirements
+
+- The page and the API communicate over a plain REST API with three endpoints: get the field configuration, get the record, and save the record.
+- The API reads and writes the SQL database.
+- No external systems, third-party services or notifications are needed.
+- No future integrations are planned.
+
+## 8. Assumptions and open items
+
+- The base fields (Name, Category, Priority) are samples and can be replaced.
+- Dynamic mode uses `static=false` and a missing parameter means static mode.
+- Base fields are treated as required and the Expiry fields as optional.
+- In static mode, saved Expiry values are preserved, not cleared.
+- The JSON configuration is maintained outside the page, with no admin screen.
+
+## 9. Acceptance criteria
+
+1. Opening the page with `?static=true` shows the base fields and no Expiry fields.
+2. Opening the page with `?static=false` shows the base fields plus Expiry date and Expiry time.
+3. With no saved record, the form opens blank (using default values). With a saved record, the form opens filled in.
+4. Selecting Save writes the values to the database and shows a success notification.
+5. Reloading the page after a save shows the saved values.
+6. Saving in static mode does not change previously saved Expiry values.
+7. Changing the JSON configuration (for example, adding a field) changes the fields the page renders without changing the page code.
+
+---
+
+## 10. Enhancement Addendum — Cascading Dropdowns and Conditional Mandatory Fields
+
+**Addendum version:** 0.1  
+**Added:** 20 November 2026  
+**Relationship to original BRD:** This addendum extends the requirements above. Sections 1–9 are retained as originally written. Where the addendum introduces new behaviour, it is an additional requirement for the next implementation increment.
+
+### 10.1 Purpose
+
+This enhancement adds two scenarios to the existing dynamic form:
+
+1. Load a dependent dropdown based on the selected parent category ID.
+2. Show or hide a dependent field and make it mandatory or optional according to the selected value in its parent field.
+
+The field relationships and conditions must be retrieved dynamically through APIs and maintained in SQL Server configuration. React must not hardcode category-to-option mappings or conditional mandatory rules.
+
+### 10.2 Requirement A — Parent-child cascading dropdown
+
+A new dependent dropdown must be displayed on the same form page. Its options are determined by the selected parent category.
+
+Example parent category data:
 
 | Category ID | Category |
 |---:|---|
@@ -103,9 +159,9 @@ Example parent options:
 | 2 | Finance |
 | 3 | Administration |
 
-Example child options:
+Example dependent dropdown data:
 
-| Child option ID | Parent Category ID | Child option |
+| Child option ID | Parent Category ID | Dependent option |
 |---:|---:|---|
 | 101 | 1 | Production |
 | 102 | 1 | Quality Control |
@@ -114,40 +170,36 @@ Example child options:
 | 105 | 2 | Budgeting |
 | 106 | 3 | Human Resources |
 
-When Operation (ID 1) is selected, the child dropdown must load Production, Quality Control and Maintenance. The actual category IDs and labels must come from the category master data; the sample values above are illustrative.
+When Operation (Category ID 1) is selected, the application must load Production, Quality Control and Maintenance. These IDs and labels are examples; implementation must use the real category master data.
 
-### 6.2 Parent-change and reset behaviour
+#### 10.2.1 Parent-change and reset behaviour
 
-- On parent selection, clear the previously selected child value immediately.
-- Clear the old child options while the new options are being loaded.
-- Request options using the current parent ID and tenant context.
-- Enable the child dropdown only when a valid parent is selected and options are available.
-- If the parent is cleared, set the child value to null/empty, clear its options and disable it.
-- If there are no matching child options, show an empty-state message.
-- Never submit a stale child value that does not belong to the current parent.
-- Handle overlapping requests so a slow response for an earlier parent selection cannot replace options for a later selection.
+- When a parent option is selected, the client must use its ID to request the child options.
+- When the parent selection changes, the previous child selection must be cleared immediately.
+- Old child options must be cleared while the new options are being loaded.
+- When the parent is cleared or empty, the child selection and child options must also be cleared, and the child dropdown must be disabled.
+- The child dropdown must remain disabled until a valid parent is selected and its options are loaded.
+- If the selected parent has no child options, display an appropriate empty-state message.
+- The application must never submit a stale child value that does not belong to the current parent.
+- If multiple requests overlap because a user changes the parent quickly, a late response for an earlier parent must not replace the options for the latest selection.
 
-### 6.3 Proposed data entity
+#### 10.2.2 New database entity
 
-Introduce a parent-child option entity (proposed name: `CategoryDependentOptions`). Confirm the actual category master table and existing schema before defining the foreign key.
+Introduce a new entity/table, provisionally named `CategoryDependentOptions`, to store child options against their parent category.
 
 | Column | Purpose |
 |---|---|
 | Id | Primary key |
-| TenantId | Tenant owner |
-| ParentCategoryId | Foreign key to the parent category |
-| OptionValue | Stable child option value |
-| OptionLabel | Display label |
-| DisplayOrder | Sort order |
-| IsActive | Whether the option is selectable |
+| TenantId | Tenant identifier, where tenant isolation applies |
+| ParentCategoryId | ID of the parent category |
+| OptionValue | Stable value stored for the child option |
+| OptionLabel | Text displayed in the child dropdown |
+| DisplayOrder | Option display order |
+| IsActive | Whether the option is available for selection |
 
-Recommended integrity constraints:
-- Foreign key from ParentCategoryId to the actual category master.
-- Tenant-scoped index supporting lookup by TenantId, ParentCategoryId, IsActive and DisplayOrder.
-- Uniqueness for a child option value within its tenant and parent, where appropriate.
-- All active-option queries must filter by tenant and parent.
+The ParentCategoryId must reference the existing category master table. The actual category table name and key type must be confirmed from the repository before creating the foreign key. A tenant-scoped lookup index should support filtering by TenantId, ParentCategoryId and IsActive, and ordering by DisplayOrder. Duplicate active option values within the same tenant and parent should be prevented where appropriate.
 
-Sample SQL (the foreign key is intentionally omitted until the real category table is identified):
+Illustrative SQL (the foreign key is intentionally omitted until the real category table has been confirmed):
 
 ```sql
 CREATE TABLE dbo.CategoryDependentOptions
@@ -166,7 +218,7 @@ ON dbo.CategoryDependentOptions
     (TenantId, ParentCategoryId, IsActive, DisplayOrder);
 ```
 
-Illustrative seed data:
+Illustrative rows:
 
 ```sql
 INSERT INTO dbo.CategoryDependentOptions
@@ -179,39 +231,38 @@ VALUES
     (1, 2, 'BUDGET', 'Budgeting', 2, 1);
 ```
 
-## 7. Requirement B: conditional visibility and mandatory fields
+### 10.3 Requirement B — Conditional visibility and mandatory status
 
-### 7.1 Student/employment scenario
+A controlling field asks: **Are you a student?** with Yes and No values.
 
-A controlling field asks: **Are you a student?** with Yes and No options.
+Expected behaviour:
 
-- If Yes, employment-related fields must not be displayed or required.
-- If No, applicable employment fields (including Designation) are shown according to configuration.
-- If Designation is Architect or Other, the configured next dependent dropdown becomes mandatory.
-- Other designation values follow their own configured visibility and required rules.
-- Changing a parent selection triggers recalculation of downstream visibility and required status.
+| Parent selection | Expected behaviour |
+|---|---|
+| Student = Yes | Employment-related fields must not be shown or required |
+| Student = No | Applicable employment-related fields must be displayed |
+| Student = No and Designation = Architect | The configured next dependent dropdown becomes mandatory |
+| Student = No and Designation = Other | The configured next dependent dropdown becomes mandatory |
 
-The exact identity of the next dropdown (for example, Organization Type, Employment Type or Organization Name) must be confirmed. The examples in this document use Organization Type as a placeholder, not a confirmed business label.
+The exact label and meaning of the next dropdown (for example, Organization Type, Employment Type or Organization Name) must be confirmed before implementation. Organization Type may be used as a sample only.
 
-### 7.2 Proposed validation-rule entity
+#### 10.3.1 Conditional rule configuration
 
-Introduce a rule entity (proposed name: `DynamicFieldValidationRules`) to represent condition-dependent visibility and required status.
+Introduce a rule entity, provisionally named `DynamicFieldValidationRules`, to configure visibility and mandatory status.
 
 | Column | Purpose |
 |---|---|
 | Id | Primary key |
-| TenantId | Tenant owner |
-| ParentFieldKey | Stable key of controlling field |
+| TenantId | Tenant identifier |
+| ParentFieldKey | Stable key identifying the controlling field |
 | TriggerValue | Parent value that activates the rule |
-| TargetFieldDefinitionId | Field affected by the rule |
-| IsVisible | Whether the target field is shown |
+| TargetFieldDefinitionId | The field affected by the rule |
+| IsVisible | Whether the target field is displayed |
 | IsRequired | Whether the target field is mandatory |
 | IsActive | Whether the rule is enabled |
 | DisplayOrder | Optional rule evaluation/display order |
 
-The TargetFieldDefinitionId must reference a field definition belonging to the same tenant. ParentFieldKey is a stable logical field key; it is not necessarily a foreign key if the parent is a static property rather than a dynamic field definition.
-
-Illustrative rules:
+Illustrative configuration:
 
 | Parent field | Trigger value | Target field | Visible | Required |
 |---|---|---|---:|---:|
@@ -221,149 +272,34 @@ Illustrative rules:
 | designation | Other | organizationType | Yes | Yes |
 | designation | Developer | organizationType | Yes | No |
 
-### 7.3 Rule evaluation
+The TargetFieldDefinitionId must reference a field definition owned by the same tenant. ParentFieldKey is a stable logical key; it may identify a static field and therefore is not necessarily a foreign key to DynamicFieldDefinitions.
 
-- Evaluate rules using tenant, parent field key and selected value.
-- Use stable field keys and stored IDs; do not use display labels as database identifiers.
-- Only active rules and same-tenant target definitions may be returned.
+#### 10.3.2 Rule evaluation
+
+- Retrieve active rules using TenantId, ParentFieldKey and TriggerValue.
+- Apply visibility and mandatory status to the matching target field.
+- If Student = Yes, employment-related fields must be hidden and must not block save.
+- If Student = No, configured employment fields must be shown.
+- If Designation = Architect or Other, the configured next dropdown must be visible and mandatory.
 - A field is mandatory only while it is visible and the applicable rule marks it required.
-- Hidden fields must not block save.
-- If the controlling selection changes, recalculate all affected downstream fields.
-- The initial implementation supports one parent condition per rule and independent rule evaluation. AND/OR condition groups remain out of scope.
-- Where multiple matching rules target the same field, define a deterministic precedence or reject conflicting configuration during validation; do not rely on arbitrary database row order.
+- When a parent value changes, recalculate affected dependent fields.
+- The initial implementation supports one parent condition per rule and independent rule evaluation. Combined AND/OR rule groups are outside the initial scope.
+- Conflicting active rules for the same field and condition must be rejected during configuration validation or resolved by an explicit deterministic precedence.
 
-## 8. Save validation and persistence
+### 10.4 Dynamic API requirements
 
-### 8.1 Required-field validation
+The client must call APIs to retrieve dependent options and conditional rules. It must not maintain hardcoded mappings in React.
 
-Before save, validate every field that is currently visible and applicable:
+Illustrative resource operations (final route naming must follow the API standards in Section 11):
 
-- Required text fields must contain a non-whitespace value.
-- Required dropdowns must contain a selected value that is valid for the current parent and tenant.
-- Required radio/options fields must contain an allowed value.
-- Hidden fields are excluded from required validation.
-- A cleared parent means its child selection is empty and cannot be submitted as a valid child.
-- The server must repeat the validation; client-side validation is for user experience only.
-
-If validation fails, prevent the save request and show:
-
-> Please fill in all mandatory fields before saving.
-
-The message should identify the missing field labels and focus or highlight the relevant controls.
-
-### 8.2 Preserve versus clear
-
-UI reset and database deletion are different behaviours. When a parent changes, the current child selection must be reset immediately in the UI. Previously saved values for fields that become hidden should not be deleted merely because they are hidden, consistent with the existing dynamic-form requirement. On save, only applicable values should be changed; omitted hidden values must not be accidentally nulled. The final rule for unsaved values when a parent changes back must be confirmed.
-
-### 8.3 Atomic save
-
-Update the form record and its dynamic values in a database transaction when more than one row is changed. Validate submitted field IDs, tenant ownership, allowed child-option membership and current applicability before persisting.
-
-## 9. API design standards
-
-All newly designed or changed endpoints must follow the rules in this section. Authentication/authorization, caching, rate limiting and advanced architecture features are explicitly excluded from this prototype scope.
-
-### 9.1 URI conventions
-
-- Use plural resource nouns, not verbs.
-- Use a major version in the path from the start: `/api/v1/...`.
-- Use nested paths only for true resource ownership.
-- Do not add minor or patch versions to the URI.
-
-Illustrative resource paths:
-- `/api/v1/form-configurations`
-- `/api/v1/form-records/{id}`
-- `/api/v1/categories/{parentCategoryId}/dependent-options`
-- `/api/v1/conditional-field-rules`
-
-### 9.2 HTTP methods and semantics
-
-- GET retrieves resources and must never change server state.
-- POST creates a resource or performs a non-idempotent operation.
-- PUT replaces a full resource and must be idempotent.
-- PATCH partially updates a resource and is not assumed to be idempotent.
-- DELETE removes a resource and must be idempotent.
-- HEAD and OPTIONS are also idempotent.
-- Do not use GET for save, update, or other state-changing operations.
-
-### 9.3 Versioning and deprecation
-
-- Use major-version URL versioning, beginning with `v1`.
-- Increment the major version only for breaking API changes.
-- Track compatible minor/patch changes in release notes or the changelog, not in the URL.
-- Document deprecated endpoints and a retirement timeline.
-- Return `410 Gone` after an endpoint has been retired.
-
-### 9.4 Pagination
-
-Every collection endpoint must be paginated, including collection endpoints for options and configuration rules.
-
-- Support `page` and `limit` query parameters.
-- Provide a sensible default page size and enforce a maximum page size.
-- Return pagination metadata such as total count, current page and page size.
-- Consider cursor pagination only when dataset size or change rate justifies it; cursor pagination is not a current prototype requirement.
-
-### 9.5 Error format
-
-Use ASP.NET Core Problem Details (RFC 7807) consistently for errors.
-
-Include:
-- `type`
-- `title`
-- `status`
-- `detail`
-- `instance`
-- A machine-readable application error code (for example, `VALIDATION_FAILED`).
-- Per-field validation messages for invalid requests.
-
-Do not expose stack traces, SQL details, secrets or internal implementation data in responses.
-
-### 9.6 HTTP status codes
-
-Use meaningful status codes:
-- `200 OK` for successful reads and updates with a response body.
-- `201 Created` for resource creation, including a `Location` header.
-- `204 No Content` for successful operations with no response body.
-- `400 Bad Request` for malformed or invalid request structure.
-- `404 Not Found` when a resource does not exist.
-- `409 Conflict` for conflicting state or uniqueness violations.
-- `410 Gone` for retired endpoints.
-- `422 Unprocessable Content` for semantically invalid submissions, such as a child option not belonging to the selected parent.
-- `429 Too Many Requests` is not in the current scope because rate limiting is excluded.
-- `500 Internal Server Error` for unexpected server errors.
-
-Do not return HTTP 200 with an error represented only in the response body.
-
-### 9.7 API documentation
-
-- Generate an OpenAPI/Swagger specification from the API code.
-- Document every endpoint's purpose, method, URI, path/query parameters, request headers, request and response schemas, example payloads, success codes and error cases.
-- Keep the local Swagger UI aligned with the implemented contract.
-
-### 9.8 Additional API quality requirements
-
-- Validate all request inputs, including IDs, lengths, allowed values and tenant consistency.
-- Configure CORS explicitly for the local React development origin.
-- Include a correlation/request ID in logs and, where appropriate, responses.
-- Use structured logging and avoid logging sensitive form values.
-- Use asynchronous database access and cancellation tokens where supported.
-- Keep response DTOs separate from EF entities; do not expose database entities directly.
-
-### 9.9 Current-scope API contract (illustrative)
-
-These are resource-oriented v1 examples. Final route names and response schemas must be aligned with the repository's existing controllers and implementation.
-
-| Method | URI | Purpose |
+| Method | Illustrative URI | Purpose |
 |---|---|---|
-| GET | `/api/v1/form-configurations` | Retrieve field configuration |
-| GET | `/api/v1/form-records/{id}` | Retrieve a form record |
-| PUT | `/api/v1/form-records/{id}` | Create/replace the addressed record according to the agreed record model |
-| GET | `/api/v1/categories/{parentCategoryId}/dependent-options?page=1&limit=50` | Retrieve child options for a parent category |
-| GET | `/api/v1/conditional-field-rules?parentFieldKey=isStudent&selectedValue=No&page=1&limit=50` | Retrieve conditional rules matching a parent selection |
+| GET | `/api/v1/categories/{parentCategoryId}/dependent-options?page=1&limit=50` | Retrieve child options for the selected parent category |
+| GET | `/api/v1/conditional-field-rules?parentFieldKey=isStudent&selectedValue=No&page=1&limit=50` | Retrieve rules applicable to a parent selection |
 
-For a singleton prototype record, the resource identity must still be explicit and stable (for example, a fixed record ID). Do not create both a collection route and a singleton route without a reason.
+The dependent-options operation must validate the tenant and parent category, query only active child options belonging to that parent and tenant, order them by DisplayOrder and return pagination metadata.
 
-Illustrative dependent-options response:
+Example response:
 
 ```json
 {
@@ -377,7 +313,119 @@ Illustrative dependent-options response:
 }
 ```
 
-Illustrative validation error (Problem Details with an extension code and field errors):
+The conditional-rules operation must return enough metadata for the client to determine field visibility and mandatory status. It must filter by tenant and active status.
+
+### 10.5 Mandatory field validation before save
+
+Before saving, the application must validate every currently visible and applicable mandatory field.
+
+- Required text values must not be empty or whitespace only.
+- Required dropdowns must contain a valid selected option.
+- A child dropdown value must belong to the currently selected parent and tenant.
+- Hidden fields must not block save.
+- Client-side validation must prevent unnecessary save requests and show a useful warning.
+- Backend validation must repeat the checks; client-side validation alone is not sufficient.
+
+When mandatory values are missing, show a warning equivalent to:
+
+> Please fill in all mandatory fields before saving.
+
+The message should identify the missing fields and highlight or focus the relevant controls. Saving may proceed only after all currently applicable mandatory fields pass validation.
+
+### 10.6 Save and value preservation
+
+Changing or clearing a parent must reset the child selection in the current UI state. This UI reset is distinct from deleting previously persisted values.
+
+Fields that are temporarily hidden must not have their stored values deleted merely because they became hidden. This is consistent with the existing requirement to preserve dynamic-only values in static mode. On save, omitted hidden values must not accidentally be overwritten with null. The intended behaviour for restoring unsaved child values after changing a parent away and back is an open item to confirm.
+
+The backend must validate that submitted child option IDs belong to the selected parent and tenant, and that submitted dynamic field IDs are applicable to the current configuration. Multi-row saves should use a database transaction so the record and its dependent values remain consistent.
+
+### 10.7 Enhancement acceptance criteria
+
+1. Selecting Operation loads child options configured for its category ID.
+2. Selecting another parent loads only that parent's options.
+3. Changing the parent immediately clears the previous child selection.
+4. Clearing the parent clears the child selection and options and disables the child dropdown.
+5. A parent with no child options displays an empty-state message.
+6. An out-of-date response from an earlier parent selection cannot overwrite the latest dropdown options.
+7. Only active child options for the current tenant and parent are returned.
+8. A child value belonging to a different parent is rejected during save.
+9. Student = Yes hides employment-related fields.
+10. Student = No displays the configured employment-related fields.
+11. Architect makes the configured next dropdown mandatory.
+12. Other makes the configured next dropdown mandatory.
+13. Changing a parent recalculates dependent visibility and required status.
+14. Hidden fields do not block save.
+15. Missing visible mandatory values display a warning and prevent saving.
+16. The backend independently validates applicable mandatory fields.
+17. A valid submission is saved and returned successfully.
+
+---
+
+## 11. API implementation rules for this project
+
+The following API standards apply to new endpoints and any endpoint changed as part of this enhancement. These rules are the project's current API design baseline.
+
+**Explicit exclusions for this prototype:** Authentication and authorization, caching, rate limiting and advanced architecture patterns are not required. Do not add OAuth/JWT, role/policy authorization, Cache-Control/ETag/Redis, rate-limit middleware, API gateway, circuit breakers, gRPC, GraphQL, event-driven architecture or HATEOAS as part of this work.
+
+### 11.1 Resource URIs
+
+- Use plural nouns for resources, never verbs.
+- Use a major version in the URL from day one: `/api/v1/...`.
+- Use nested paths only for genuine resource ownership.
+- Do not put minor or patch versions such as v1.1.0 in the path.
+
+Examples:
+
+- `/api/v1/form-configurations`
+- `/api/v1/form-records/{id}`
+- `/api/v1/categories/{parentCategoryId}/dependent-options`
+- `/api/v1/conditional-field-rules`
+
+### 11.2 HTTP methods and idempotency
+
+- GET reads and must not change state.
+- POST creates resources or performs an operation that is not guaranteed to be idempotent.
+- PUT replaces a complete resource and must be idempotent.
+- PATCH partially updates a resource; do not assume it is idempotent.
+- DELETE removes a resource and must be idempotent.
+- HEAD and OPTIONS are also idempotent.
+- Never perform a save or other state change in a GET request.
+
+### 11.3 Versioning and deprecation
+
+- Use the major version in the URI, starting with v1.
+- Increase the major version only for breaking changes.
+- Record compatible minor and patch changes in release notes or a changelog, not the URL.
+- Document deprecated endpoints with a clear retirement timeline.
+- Return 410 Gone once an endpoint is retired.
+
+### 11.4 Pagination
+
+Every collection endpoint must use bounded pagination.
+
+- Support `page` and `limit` query parameters.
+- Provide a default page size and enforce a maximum page size.
+- Return pagination metadata such as `total`, `page` and `limit`.
+- Cursor pagination may be considered later for very large or frequently changing collections; it is not required unless the actual data volume justifies it.
+
+### 11.5 Error handling
+
+Use ASP.NET Core Problem Details consistently (RFC 7807).
+
+Error responses should include:
+
+- `type`
+- `title`
+- `status`
+- `detail`
+- `instance`
+- A machine-readable application error code.
+- Per-field messages for validation failures.
+
+Do not expose stack traces, SQL errors, secrets or implementation internals.
+
+Example:
 
 ```json
 {
@@ -388,129 +436,83 @@ Illustrative validation error (Problem Details with an extension code and field 
   "instance": "/api/v1/form-records/1",
   "code": "VALIDATION_FAILED",
   "errors": {
-    "organizationType": ["Organization Type is required for the selected designation."]
+    "organizationType": [
+      "Organization Type is required for the selected designation."
+    ]
   }
 }
 ```
 
-## 10. End-to-end workflows
+### 11.6 HTTP status codes
 
-### 10.1 Page initialization
+Use appropriate status codes:
 
-1. React reads `static`; missing or any value other than exact `false` means static mode.
-2. React requests the form configuration.
-3. React requests the existing form record.
-4. The API returns the record or the documented not-found response.
-5. React initializes values from record values and configuration defaults.
-6. React renders static fields. Dynamic mode additionally evaluates configured dependencies and renders applicable dynamic fields.
+- 200 OK — successful read or update with a response body.
+- 201 Created — resource created; include a Location header.
+- 204 No Content — successful operation without a response body.
+- 400 Bad Request — malformed request or invalid request structure.
+- 401 Unauthorized — unauthenticated (only relevant if authentication is introduced in a future scope).
+- 403 Forbidden — authenticated caller lacks permission (future scope).
+- 404 Not Found — resource does not exist.
+- 409 Conflict — uniqueness or state conflict.
+- 410 Gone — retired endpoint.
+- 422 Unprocessable Content — structurally valid request with invalid business semantics, such as a child option that does not belong to its selected parent.
+- 429 Too Many Requests — not implemented in this prototype because rate limiting is excluded.
+- 500 Internal Server Error — unexpected server failure.
 
-### 10.2 Cascading dropdown
+Never return HTTP 200 with an error only in the response body.
 
-1. User selects Operation.
-2. React immediately clears the previous child selection and options.
-3. React calls the v1 dependent-options resource using the selected parent ID.
-4. Backend validates tenant and parent and queries active child options.
-5. Backend returns a paginated list in display order.
-6. React renders the returned options.
-7. If parent is cleared, React clears and disables the child control without requesting options.
-8. If parent changes again while a request is pending, only the response for the latest selection may be applied.
+### 11.7 OpenAPI and Swagger documentation
 
-### 10.3 Conditional rules
+- Generate the OpenAPI specification from the API implementation.
+- Document every endpoint's method, URI, parameters, headers, request schema, response schema, examples, success status codes and error cases.
+- Keep Swagger UI current with the implemented contract.
 
-1. User selects Student = Yes or No.
-2. React requests applicable conditional rules.
-3. Backend matches tenant, parent field key and selected value.
-4. React applies visibility and required status to the returned fields.
-5. If Student = No and Designation = Architect, React requests rules for that designation.
-6. The configured next dropdown becomes required.
-7. Parent changes trigger recalculation of affected descendants.
+### 11.8 Additional API quality requirements
 
-### 10.4 Save
+- Validate request inputs, including IDs, string lengths, allowed values, tenant consistency and parent-child membership.
+- Configure CORS explicitly for the React local development origin.
+- Include request/correlation IDs in structured logs and propagate them where appropriate.
+- Use structured logging; do not log sensitive form values unnecessarily.
+- Use asynchronous database operations and cancellation tokens where supported.
+- Return DTOs rather than exposing EF Core database entities directly.
+- Keep API route, request and response naming consistent.
 
-1. User selects Save.
-2. React validates all visible, applicable mandatory fields and current parent-child option membership.
-3. If validation fails, React displays the warning and does not submit.
-4. Otherwise React sends the v1 record request.
-5. Backend validates structure, tenant ownership, applicability and mandatory fields again.
-6. Backend persists the record and applicable values atomically.
-7. API returns the saved representation.
-8. React refreshes displayed values from the response and displays a success notification.
+### 11.9 Illustrative v1 endpoint catalogue
 
-## 11. Business rules
+The following routes are proposed resource-oriented examples. They must be reconciled with the current repository implementation before changing existing endpoints.
 
-- Static fields remain visible in both page modes.
-- Dynamic fields are shown only in dynamic mode and when their configured conditions apply.
-- The exact `static=false` value enables dynamic mode; missing parameter defaults to static.
-- A child option must belong to the currently selected parent and tenant.
-- Changing or clearing a parent resets the child's current selection.
-- A child dropdown is unavailable until a valid parent has been selected and its options loaded.
-- Student = Yes hides employment-related fields.
-- Student = No displays the employment fields configured for that selection.
-- Architect and Other activate the configured mandatory dependent dropdown.
-- A field is mandatory only when it is visible and the applicable rule marks it required.
-- Hidden fields do not block save.
-- Static-mode saves must preserve previously stored dynamic-only values.
-- Temporary hiding does not itself delete persisted values.
-- All dependency and validation lookups are tenant-scoped.
-- Conflicting active rules must be detected or resolved deterministically.
-- API errors use the common Problem Details format.
+| Method | URI | Purpose |
+|---|---|---|
+| GET | `/api/v1/form-configurations` | Retrieve field configuration |
+| GET | `/api/v1/form-records/{id}` | Retrieve a form record |
+| PUT | `/api/v1/form-records/{id}` | Create or replace the addressed record under the agreed record model |
+| GET | `/api/v1/categories/{parentCategoryId}/dependent-options?page=1&limit=50` | Retrieve child options for a parent category |
+| GET | `/api/v1/conditional-field-rules?parentFieldKey=isStudent&selectedValue=No&page=1&limit=50` | Retrieve rules for a controlling field selection |
 
-## 12. Acceptance criteria
+The current prototype has a single-record assumption. Keep the resource identifier stable and explicit; do not introduce redundant route variants. Existing endpoint compatibility and migration to v1 must be considered deliberately rather than silently breaking the frontend.
 
-### Existing behaviour
-1. `?static=true` shows static fields only.
-2. `?static=false` enables configured dynamic fields.
-3. A missing static parameter defaults to static mode.
-4. Existing record values load; otherwise configuration defaults are used.
-5. Save and reload preserve stored values.
-6. Static-mode save does not clear dynamic-only values.
+---
 
-### Cascading dropdowns
-7. Selecting Operation loads options configured for its parent ID.
-8. Selecting a different category loads that category's options.
-9. Changing the parent immediately clears the old child selection.
-10. Clearing the parent clears child options and selection and disables the child control.
-11. No matching child options produces an empty-state message.
-12. A stale response from an earlier parent selection cannot overwrite the latest options.
-13. API results are filtered by tenant, parent ID and active status.
-14. A child value that does not belong to the current parent is rejected by the API on save.
+## 12. Enhancement assumptions and open questions
 
-### Conditional visibility and validation
-15. Student = Yes hides employment-related fields.
-16. Student = No shows the configured employment-related fields.
-17. Architect makes the configured next dropdown mandatory.
-18. Other makes the configured next dropdown mandatory.
-19. Changing parent values recalculates downstream visibility and required status.
-20. Hidden fields do not block save.
-21. Missing visible mandatory fields produce a warning and prevent the save request.
-22. The backend independently rejects a request missing applicable mandatory values.
-23. A valid submission is persisted and returned successfully.
+1. The actual category master table name, key type and relationship must be confirmed in the repository before creating the foreign key.
+2. Operation is assumed to be a row in the category master; its primary key is used as ParentCategoryId.
+3. The exact name and meaning of the dependent dropdown must be confirmed.
+4. The exact next employment dropdown (Organization Type, Employment Type, Organization Name or another field) must be confirmed.
+5. Whether Designation itself is always mandatory when Student = No must be confirmed.
+6. The behaviour for designations other than Architect and Other must be confirmed.
+7. The immediate UI reset of child selection is required. Whether an unsaved child selection is restored when a parent is changed back is not specified.
+8. Existing hidden or dynamic values must not be deleted merely because their fields are hidden.
+9. The current prototype's single-record storage assumption remains until a separate requirement changes it.
+10. Tenant resolution and tenant-specific data ownership must be aligned with the existing implementation.
+11. Default and maximum pagination limits must be selected based on the actual expected configuration size.
+12. Authentication/authorization, caching, rate limiting and advanced API architecture remain out of scope for this increment.
 
-### API standards
-24. New or changed API routes use plural resource nouns and the major version prefix `/v1`.
-25. GET requests do not change state; method semantics and idempotency expectations are respected.
-26. Every collection endpoint has bounded pagination and response metadata.
-27. API errors use Problem Details with a machine-readable code and field-level errors when relevant.
-28. Appropriate HTTP status codes are returned; errors are not wrapped in HTTP 200.
-29. Swagger/OpenAPI documents the actual implemented API contract.
-30. Input validation, CORS, correlation IDs and structured logging are implemented.
+## 13. Final expected outcome of the enhancement
 
-## 13. Assumptions and open questions
+The existing Dynamic Form Prototype requirements in Sections 1–9 remain intact. This addendum extends the application to support database-driven cascading dropdowns, parent reset behaviour, conditional field visibility, conditional mandatory rules and validation before saving.
 
-1. The existing category master table and its actual primary key must be confirmed before adding the child-options foreign key.
-2. Operation is assumed to be a category master record; its ID, not its display text, is the parent key.
-3. The exact child dropdown name and option source are not specified.
-4. The exact next employment dropdown (Organization Type, Employment Type, Organization Name or another field) needs confirmation.
-5. Whether Designation itself is always required for Student = No needs confirmation.
-6. The required behaviour for designations other than Architect and Other needs confirmation.
-7. Whether unsaved child selections should be restored when a parent is changed back is not specified. The immediate UI reset is required; persisted hidden-value retention remains as described above.
-8. The current repository documents a singleton record. Whether the application must move to multiple form records per tenant needs confirmation.
-9. Tenant identification must be aligned with the existing application configuration.
-10. The current field option catalogue shape needs confirmation before finalizing response DTOs.
-11. Exact pagination defaults and maximum limits should be selected based on the expected configuration sizes.
+The new API functionality must follow the resource-oriented, versioned, paginated and documented REST conventions in Section 11, with consistent Problem Details errors and meaningful HTTP status codes.
 
-## 14. Final expected outcome
-
-The prototype will remain a configuration-driven React form backed by ASP.NET Core and SQL Server. It will support cascading dependent dropdowns, correct parent-reset behaviour, conditional field visibility and conditional mandatory validation. It will prevent saving when applicable mandatory values are missing and will provide consistent, versioned, documented REST APIs.
-
-Authentication/authorization, caching, rate limiting and advanced architecture options remain explicitly outside this implementation scope.
+The prototype remains local and intentionally simple. Authentication/authorization, caching, rate limiting and advanced architecture patterns are excluded from this implementation increment.
