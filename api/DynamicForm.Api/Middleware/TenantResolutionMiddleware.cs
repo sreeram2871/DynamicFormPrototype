@@ -35,7 +35,11 @@ internal sealed class TenantResolutionMiddleware(RequestDelegate next)
             problem.Extensions["code"] = "TENANT_ID_REQUIRED";
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             context.Response.ContentType = "application/problem+json";
-            await context.Response.WriteAsJsonAsync(problem, contentType: "application/problem+json");
+            await context.Response.WriteAsJsonAsync(
+                problem,
+                options: null,
+                contentType: "application/problem+json",
+                cancellationToken: context.RequestAborted);
             return;
         }
 
