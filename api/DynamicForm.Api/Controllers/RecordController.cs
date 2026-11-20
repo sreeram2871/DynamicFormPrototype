@@ -17,6 +17,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
     [HttpGet("/api/form-record")]
     [HttpGet("/api/v1/form-records/current")]
     [ProducesResponseType(typeof(FormRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<FormRecordDto>> Get(CancellationToken cancellationToken)
     {
         var tenantId = HttpContext.GetTenantId();
@@ -36,7 +37,11 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
     [HttpPut]
     [HttpPut("/api/v1/form-records/current")]
     [HttpPost("/api/form-record/save")]
+    [Consumes("application/json")]
     [ProducesResponseType(typeof(FormRecordDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<FormRecordDto>> Put(
         SaveRecordDto dto,
         [FromQuery(Name = "static")] bool isStatic = true,
