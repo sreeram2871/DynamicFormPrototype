@@ -8,6 +8,44 @@ GO
 
 DECLARE @TenantId INT = 2;
 
+-- Seed parent categories and their child options for the selected test tenant.
+INSERT INTO dbo.Categories (TenantId, Name, IsActive)
+SELECT @TenantId, source.Name, 1
+FROM (VALUES
+    (N'General'),
+    (N'Finance'),
+    (N'Operations'),
+    (N'Administration')
+) source(Name)
+WHERE NOT EXISTS
+(
+    SELECT 1 FROM dbo.Categories existing
+    WHERE existing.TenantId = @TenantId
+      AND existing.Name = source.Name
+);
+
+INSERT INTO dbo.CategoryDependentOptions
+    (TenantId, ParentCategoryId, OptionValue, OptionLabel, DisplayOrder, IsActive)
+SELECT @TenantId, category.Id, source.OptionValue, source.OptionLabel, source.DisplayOrder, 1
+FROM dbo.Categories category
+INNER JOIN (VALUES
+    (N'Operations', N'PROD', N'Production', 1),
+    (N'Operations', N'QC', N'Quality Control', 2),
+    (N'Operations', N'MAINT', N'Maintenance', 3),
+    (N'Finance', N'ACCOUNTS', N'Accounts', 1),
+    (N'Finance', N'BUDGET', N'Budgeting', 2),
+    (N'Administration', N'HR', N'Human Resources', 1)
+) source(CategoryName, OptionValue, OptionLabel, DisplayOrder)
+    ON category.Name = source.CategoryName
+WHERE category.TenantId = @TenantId
+  AND NOT EXISTS
+  (
+      SELECT 1 FROM dbo.CategoryDependentOptions existing
+      WHERE existing.TenantId = @TenantId
+        AND existing.ParentCategoryId = category.Id
+        AND existing.OptionValue = source.OptionValue
+  );
+
 -- Ensure the dynamic fields exist for the Student = No -> Designation -> Organization Type flow.
 DECLARE @Fields TABLE
 (
