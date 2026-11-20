@@ -1,4 +1,4 @@
-// Static fields are described by form-config.json. Dynamic fields come from SQL Server.
+// Static fields are described by form-config.json. Dynamic fields are loaded from SQL Server.
 export type FieldType = 'text' | 'list' | 'options'
 
 export interface FormField {
@@ -8,6 +8,27 @@ export interface FormField {
   required: boolean
   default: string | null
   options?: string[]
+  optionsSource?: 'categories'
+}
+
+export interface CategoryOption {
+  id: number
+  name: string
+}
+
+export interface DependentOption {
+  id: number
+  parentCategoryId: number
+  value: string
+  label: string
+  displayOrder: number
+}
+
+export interface PagedResponse<T> {
+  items: T[]
+  page: number
+  limit: number
+  total: number
 }
 
 export interface DynamicFieldConfig {
@@ -26,4 +47,5 @@ export interface FormConfig {
   fields: FormField[]
   dynamicFields: DynamicFieldConfig[]
   controllingFields: string[]
+  categories: CategoryOption[]
 }
