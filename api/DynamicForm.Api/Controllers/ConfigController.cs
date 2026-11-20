@@ -58,7 +58,8 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
         if (!TryValidatePaging(page, limit, out var pagingProblem))
             return BadRequest(pagingProblem);
 
-        if (string.IsNullOrWhiteSpace(parentFieldKey) || string.IsNullOrWhiteSpace(selectedValue))
+        if (string.IsNullOrWhiteSpace(parentFieldKey) || string.IsNullOrWhiteSpace(selectedValue) ||
+            parentFieldKey.Length > 100 || selectedValue.Length > 200)
             return BadRequest(CreateProblem(
                 StatusCodes.Status400BadRequest,
                 "Missing dependency parameters",
@@ -155,7 +156,7 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
     private static bool TryValidatePaging(int page, int limit, out ProblemDetails? problem)
     {
         problem = null;
-        if (page >= 1 && limit >= 1 && limit <= MaximumPageSize)
+        if (page >= 1 && page <= 1_000_000 && limit >= 1 && limit <= MaximumPageSize)
             return true;
 
         problem = new ProblemDetails
@@ -163,7 +164,7 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
             Type = "https://example.invalid/problems/invalid-pagination",
             Title = "Invalid pagination parameters",
             Status = StatusCodes.Status400BadRequest,
-            Detail = $"Page must be at least 1 and limit must be between 1 and {MaximumPageSize}."
+            Detail = $"Page must be between 1 and 1,000,000 and limit must be between 1 and {MaximumPageSize}."
         };
         problem.Extensions["code"] = "INVALID_PAGINATION";
         return false;
