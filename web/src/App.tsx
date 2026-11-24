@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
+import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
 import { buildInitialValues, toSavePayload } from './formValues'
 import type { DynamicFieldConfig, FormConfig, FormField } from './types/formConfig'
 import type { FormValues } from './types/formRecord'
+import { getValidationFields, validateForm, mapServerErrors } from './formValidation'
+import type { FieldErrors } from './types/validation'
 
 import { affectedApiFields, loadApiFields, loadFieldOptions } from './dynamicOptions'
 import type { OptionsState } from './dynamicOptions'
@@ -76,12 +78,39 @@ function App() {
   const [loadingDependencies, setLoadingDependencies] = useState(false)
   const loadingDependentOptions = Object.values(optionsState).some(field => field.loading)
   const [notice, setNotice] = useState<Notice | null>(null)
+  const [saveAttempted, setSaveAttempted] = useState(false)
+  const [serverErrors, setServerErrors] = useState<FieldErrors>({})
+  const [focusField, setFocusField] = useState<string | null>(null)
+  const validationFields = config ? getValidationFields(config, loadingDependencies ? [] : visibleDynamicFields, isStatic) : []
+  const clientErrors = saveAttempted ? validateForm(validationFields, values).errors : {}
+  const fieldErrors: FieldErrors = Object.create(null)
+  for (const field of validationFields) {
+    const message = clientErrors[field.key] ?? serverErrors[field.key]
+    if (message) fieldErrors[field.key] = message
+  }
   const savingRef = useRef(false)
   const dependencyRequestRef = useRef(0)
   const optionRequestIds = useRef(new Map<string, number>())
   const valuesRef = useRef<FormValues>({})
   const optionsRef = useRef<OptionsState>({})
 
+  useEffect(() => {
+    if (!focusField) return
+    const element = document.getElementById(focusField)
+    const radio = Array.from(document.getElementsByName(focusField)).find(item => item instanceof HTMLInputElement && !item.disabled)
+    const target = element instanceof HTMLElement && !element.matches(':disabled') ? element : radio
+    if (target instanceof HTMLElement) target.focus()
+    else document.querySelector<HTMLElement>('.validation-alert')?.focus()
+    setFocusField(null)
+  }, [focusField])
+
+  /**
+   * Loads applicable dynamic field definitions for the current form values and
+   * applies only the latest conditional response. Clears obsolete server
+   * validation errors when conditional fields disappear or cease to be mandatory,
+   * and reports lookup failures through the existing notice mechanism. Keeps
+   * hidden stored values intact and does not change database persistence.
+   */
   async function refreshVisibleFields(currentConfig: FormConfig, currentValues: FormValues) {
     const requestId = ++dependencyRequestRef.current
     setLoadingDependencies(true)
@@ -89,10 +118,14 @@ function App() {
 
     try {
       const fields = await resolveVisibleFields(currentConfig, currentValues)
-      if (requestId === dependencyRequestRef.current) setVisibleDynamicFields(fields)
+      if (requestId === dependencyRequestRef.current) {
+        setVisibleDynamicFields(fields)
+        setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => currentConfig.fields.some(field => field.key === key) || fields.some(field => field.label === key && field.required))))
+      }
     } catch (e) {
       if (requestId === dependencyRequestRef.current) {
         setVisibleDynamicFields([])
+        setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => currentConfig.fields.some(field => field.key === key))))
         setNotice({
           kind: 'error',
           text: e instanceof Error ? e.message : 'Loading dependent fields failed.',
@@ -167,6 +200,7 @@ function App() {
     setNotice(null)
     const nextValues = { ...valuesRef.current, [key]: value }
     const affected = affectedApiFields(config.fields, key)
+    setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([errorKey]) => errorKey !== key && !affected.some(field => field.key === errorKey))))
     const nextState = { ...optionsRef.current }
     for (const field of affected) {
       nextValues[field.key] = ''
@@ -206,12 +240,13 @@ function App() {
   }
 
   /**
- * Validates applicable required fields and checks for outstanding or failed
- * option requests before submitting the record. Uses the existing payload mapper
- * and save endpoint to preserve tenant-specific persistence and hidden values.
- * Updates the displayed values after a successful response and reports errors
- * without clearing user input when the request fails.
- */
+   * Validates all applicable required fields using the shared validator before
+   * submitting the existing save payload. Focuses the first invalid control and
+   * stops invalid requests. Preserves structured server validation messages, maps
+   * them to visible fields, and clears validation state after successful
+   * persistence while retaining the existing loading guards and success
+   * notification.
+   */
   async function handleSubmit() {
     if (!config || savingRef.current || loadingDependencies || Object.values(optionsRef.current).some(field => field.loading)) return
     if (Object.values(optionsState).some(field => field.error)) {
@@ -219,24 +254,12 @@ function App() {
       return
     }
 
-    const requiredStaticFields = config.fields
-      .filter((field) => field.required)
-      .filter((field) => !(values[field.key] ?? '').trim())
-      .map((field) => field.label)
-
-    const requiredDynamicFields = isStatic
-      ? []
-      : visibleDynamicFields
-          .filter((field) => field.required)
-          .filter((field) => !(values[field.label] ?? '').trim())
-          .map((field) => field.title)
-
-    const missingFields = [...requiredStaticFields, ...requiredDynamicFields]
-    if (missingFields.length > 0) {
-      setNotice({
-        kind: 'error',
-        text: `Please fill in all mandatory fields before saving: ${missingFields.join(', ')}.`,
-      })
+    setSaveAttempted(true)
+    setServerErrors({})
+    setNotice(null)
+    const result = validateForm(getValidationFields(config, visibleDynamicFields, isStatic), valuesRef.current)
+    if (!result.isValid) {
+      setFocusField(result.firstInvalidField)
       return
     }
 
@@ -245,13 +268,24 @@ function App() {
     setNotice(null)
 
     try {
-      const payload = toSavePayload(values, isStatic ? [] : visibleDynamicFields, config)
+      const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config)
       const saved = await saveRecord(payload, isStatic)
       valuesRef.current = buildInitialValues(config, saved)
       setValues(valuesRef.current)
+      setSaveAttempted(false)
+      setServerErrors({})
       setNotice({ kind: 'success', text: 'Saved successfully.' })
     } catch (e) {
-      setNotice({ kind: 'error', text: e instanceof Error ? e.message : 'Saving failed.' })
+      if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
+        const problemErrors = e.problem.errors ?? (e.problem.field ? { [e.problem.field]: [e.message] } : {})
+        const mapped = mapServerErrors(getValidationFields(config, visibleDynamicFields, isStatic), problemErrors)
+        setServerErrors(mapped.errors)
+        const first = validationFields.find(field => mapped.errors[field.key])?.key
+        if (first) setFocusField(first)
+        if (mapped.general.length || !first) setNotice({ kind: 'error', text: mapped.general.join(' ') || e.message })
+      } else {
+        setNotice({ kind: 'error', text: e instanceof Error ? e.message : 'Saving failed.' })
+      }
     } finally {
       savingRef.current = false
       setSaving(false)
@@ -269,6 +303,7 @@ function App() {
           values={values}
           visibleDynamicFields={visibleDynamicFields}
           optionsState={optionsState}
+          fieldErrors={fieldErrors}
           isStatic={isStatic}
           saving={saving}
           loadingDependencies={loadingDependencies}

@@ -34,6 +34,13 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         return Ok(record.ToDto(definitions));
     }
 
+    /// <summary>
+    /// Validates and saves the current tenant's form record using the submitted base
+    /// values and applicable dynamic definitions. Rejects invalid category selections,
+    /// conditional rule conflicts and missing mandatory values, including unchecked
+    /// required checkboxes. Preserves hidden dynamic values in static mode and returns
+    /// structured validation problems or the saved record.
+    /// </summary>
     [HttpPut]
     [HttpPut("/api/v1/form-records/current")]
     [HttpPost("/api/form-record/save")]
@@ -173,7 +180,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             var missingRequiredFields = applicableDefinitions
                 .Where(definition => definition.Required)
                 .Where(definition => !submittedFields.Any(field =>
-                    field.Label == definition.Label && !string.IsNullOrWhiteSpace(field.Value)))
+                    field.Label == definition.Label && IsRequiredValuePresent(definition, field.Value)))
                 .Select(definition => new { definition.Label, definition.Title })
                 .ToList();
 
@@ -205,6 +212,18 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             ? Created("/api/v1/form-records/current", response)
             : Ok(response);
     }
+
+    /// <summary>
+    /// Checks whether a submitted value satisfies a required dynamic field definition.
+    /// Rejects null, empty and whitespace-only values for all field types, and requires
+    /// the literal checked value for mandatory checkboxes. Keeps required validation
+    /// consistent with the frontend without changing optional fields, conditional
+    /// applicability, or the existing database persistence contract.
+    /// </summary>
+    private static bool IsRequiredValuePresent(DynamicFieldDefinition definition, string? value) =>
+        string.Equals(definition.Type, "checkbox", StringComparison.OrdinalIgnoreCase)
+            ? string.Equals(value, "true", StringComparison.Ordinal)
+            : !string.IsNullOrWhiteSpace(value);
 
     private async Task<List<DynamicFieldDefinition>> GetDefinitions(
         int tenantId,
