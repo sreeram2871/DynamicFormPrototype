@@ -9,4 +9,5 @@ public sealed record FormRecordDto(
     int? CategoryDependentOptionId,
     string StudentStatus,
     string Priority,
-    List<DynamicFieldDto> DynamicFields);
+    List<DynamicFieldDto> DynamicFields,
+    List<ComponentValueDto> Components);
