@@ -66,7 +66,8 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
  * current values and request state, delegates dependency ordering and option
  * retrieval to shared helpers, and preserves the existing record save workflow.
  * Renders the form and notices while preventing saves during outstanding
- * requests or invalid option loading.
+ * requests or invalid option loading. Derives client errors from current
+ * metadata after the first save attempt and retains mapped server errors.
  */
 function App() {
   const [config, setConfig] = useState<FormConfig | null>(null)
@@ -76,13 +77,16 @@ function App() {
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [loadingDependencies, setLoadingDependencies] = useState(false)
+  const [conditionalLoadError, setConditionalLoadError] = useState<string | null>(null)
+  const conditionalLoadingRef = useRef(false)
+  const conditionalErrorRef = useRef<string | null>(null)
   const loadingDependentOptions = Object.values(optionsState).some(field => field.loading)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [saveAttempted, setSaveAttempted] = useState(false)
   const [serverErrors, setServerErrors] = useState<FieldErrors>({})
   const [focusField, setFocusField] = useState<string | null>(null)
   const validationFields = config ? getValidationFields(config, loadingDependencies ? [] : visibleDynamicFields, isStatic) : []
-  const clientErrors = saveAttempted ? validateForm(validationFields, values).errors : {}
+  const clientErrors: FieldErrors = saveAttempted ? validateForm(validationFields, values).errors : Object.create(null)
   const fieldErrors: FieldErrors = Object.create(null)
   for (const field of validationFields) {
     const message = clientErrors[field.key] ?? serverErrors[field.key]
@@ -113,7 +117,10 @@ function App() {
    */
   async function refreshVisibleFields(currentConfig: FormConfig, currentValues: FormValues) {
     const requestId = ++dependencyRequestRef.current
+    conditionalLoadingRef.current = true
+    conditionalErrorRef.current = null
     setLoadingDependencies(true)
+    setConditionalLoadError(null)
     setNotice(null)
 
     try {
@@ -124,6 +131,9 @@ function App() {
       }
     } catch (e) {
       if (requestId === dependencyRequestRef.current) {
+        const message = e instanceof Error ? e.message : 'Loading dependent fields failed.'
+        conditionalErrorRef.current = message
+        setConditionalLoadError(message)
         setVisibleDynamicFields([])
         setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => currentConfig.fields.some(field => field.key === key))))
         setNotice({
@@ -132,7 +142,10 @@ function App() {
         })
       }
     } finally {
-      if (requestId === dependencyRequestRef.current) setLoadingDependencies(false)
+      if (requestId === dependencyRequestRef.current) {
+        conditionalLoadingRef.current = false
+        setLoadingDependencies(false)
+      }
     }
   }
 
@@ -192,8 +205,8 @@ function App() {
    * from the current metadata. Clears stale selections immediately, invalidates
    * earlier requests for those fields, and schedules independent lookups without
    * blocking unrelated inputs. Recalculates conditional visibility using the
-   * latest values, allowing rapid parent changes while ensuring obsolete
-   * responses cannot overwrite current selections.
+   * latest values, invalidates server errors for changed fields, and retains
+   * independent validation messages while obsolete responses are ignored.
    */
   function handleChange(key: string, value: string) {
     if (savingRef.current || !config) return
@@ -248,8 +261,12 @@ function App() {
    * notification.
    */
   async function handleSubmit() {
-    if (!config || savingRef.current || loadingDependencies || Object.values(optionsRef.current).some(field => field.loading)) return
-    if (Object.values(optionsState).some(field => field.error)) {
+    if (!config || savingRef.current || conditionalLoadingRef.current || Object.values(optionsRef.current).some(field => field.loading)) return
+    if (conditionalErrorRef.current) {
+      setNotice({ kind: 'error', text: 'Resolve conditional field loading errors before saving.' })
+      return
+    }
+    if (Object.values(optionsRef.current).some(field => field.error)) {
       setNotice({ kind: 'error', text: 'Resolve option loading errors before saving.' })
       return
     }
@@ -277,7 +294,8 @@ function App() {
       setNotice({ kind: 'success', text: 'Saved successfully.' })
     } catch (e) {
       if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
-        const problemErrors = e.problem.errors ?? (e.problem.field ? { [e.problem.field]: [e.message] } : {})
+        const field = e.problem.field ?? (e.problem.code === 'INVALID_STUDENT_STATUS' ? 'studentStatus' : e.problem.code === 'CATEGORY_NOT_FOUND' ? 'category' : e.problem.code === 'DEPENDENT_OPTION_PARENT_MISMATCH' ? 'categoryDependentOptionId' : undefined)
+        const problemErrors = e.problem.errors ?? (field ? { [field]: [e.message] } : {})
         const mapped = mapServerErrors(getValidationFields(config, visibleDynamicFields, isStatic), problemErrors)
         setServerErrors(mapped.errors)
         const first = validationFields.find(field => mapped.errors[field.key])?.key
@@ -312,6 +330,7 @@ function App() {
           onSubmit={() => void handleSubmit()}
         />
       )}
+      {conditionalLoadError && !notice && <p className="notice error" role="alert">{conditionalLoadError}</p>}
       {notice && (
         <p className={`notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
           {notice.text}
