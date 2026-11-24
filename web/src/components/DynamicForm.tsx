@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { ComponentPopup } from './ComponentPopup'
+import type { GridRow } from '../types/gridRecord'
 import { DynamicField } from './DynamicField'
 import { FieldRenderer } from './FieldRenderer'
 import { ComponentRenderer } from './ComponentRenderer'
@@ -22,6 +25,7 @@ interface DynamicFormProps {
   onChange: (key: string, value: string) => void
   gridValues: GridValues
   onDeleteGridRow: (gridKey: string, rowId: string) => void
+  onSaveGridRow: (gridKey: string, row: GridRow, editing: boolean) => void
   onSubmit: () => void
 }
 
@@ -32,6 +36,8 @@ interface DynamicFormProps {
  * renderer, keeping component editing state in the host form. Preserves save
  * guards and mode behaviour while allowing the shared record submission flow
  * to persist all configured component values and render independent grid collections.
+ * Hosts a single isolated editor outside the main form and blocks main submission
+ * until that editor is saved locally or dismissed.
  */
 export function DynamicForm({
   config,
@@ -46,14 +52,32 @@ export function DynamicForm({
   onChange,
   gridValues,
   onDeleteGridRow,
+  onSaveGridRow,
   onSubmit,
 }: DynamicFormProps) {
+  const [editor, setEditor] = useState<{ gridKey: string; original?: GridRow } | null>(null)
+  const editorGrid = config.grids?.find(grid => grid.instance.key === editor?.gridKey)
+
+  /**
+   * Opens a single editor session for a configured grid and optional row.
+   * Captures the original row for editing without mutating it and refuses
+   * missing edit targets or concurrent saves. The popup remains separate from
+   * the main form, so its submit action cannot accidentally persist the record.
+   */
+  function openEditor(gridKey: string, rowId?: string) {
+    if (saving || editor) return
+    const original = rowId ? gridValues[gridKey]?.find(row => row.rowId === rowId) : undefined
+    if (rowId && !original) return
+    setEditor({ gridKey, original })
+  }
+
   return (
+    <>
     <form
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        onSubmit()
+        if (!editor) onSubmit()
       }}
     >
       <ValidationAlert errors={fieldErrors} />
@@ -91,11 +115,12 @@ export function DynamicForm({
       )}
 
       {(config.grids ?? []).map(grid => <DynamicGrid key={grid.instance.key} grid={grid}
-        rows={gridValues[grid.instance.key] ?? []} errors={fieldErrors} saving={saving} onDelete={onDeleteGridRow} />)}
+        rows={gridValues[grid.instance.key] ?? []} errors={fieldErrors} saving={saving} onDelete={onDeleteGridRow}
+        onAdd={openEditor} onEdit={openEditor} />)}
 
       <button
         type="submit"
-        disabled={saving || loadingDependencies || loadingDependentOptions}
+        disabled={saving || loadingDependencies || loadingDependentOptions || !!editor}
         aria-busy={saving || loadingDependencies || loadingDependentOptions}
       >
         {saving
@@ -105,5 +130,11 @@ export function DynamicForm({
             : 'Save'}
       </button>
     </form>
+    {editor && editorGrid && <ComponentPopup grid={editorGrid} original={editor.original}
+      onCancel={() => setEditor(null)} onSave={row => {
+        onSaveGridRow(editor.gridKey, row, !!editor.original)
+        setEditor(null)
+      }} />}
+    </>
   )
 }

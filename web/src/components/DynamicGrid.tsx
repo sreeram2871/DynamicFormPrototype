@@ -11,18 +11,19 @@ interface Props {
   errors: FieldErrors
   saving: boolean
   onDelete: (gridKey: string, rowId: string) => void
-  onAdd?: (gridKey: string) => void
+  onAdd: (gridKey: string) => void
+  onEdit: (gridKey: string, rowId: string) => void
 }
 
 /**
  * Renders a reusable component collection as a metadata-driven accessible table.
  * Displays configured columns in order, supports independent row details and
- * confirms local removal before notifying the parent state owner. Leaves the
- * optional Add callback available for the next popup increment. Never performs
+ * confirms local removal before notifying the parent state owner. Delegates
+ * Add and Edit actions to the reusable popup host. Never performs
  * write requests or directly mutates supplied values. Read-only option lookups
  * resolve display labels independently from the persisted identifiers.
  */
-export function DynamicGrid({ grid, rows, errors, saving, onDelete, onAdd }: Props) {
+export function DynamicGrid({ grid, rows, errors, saving, onDelete, onAdd, onEdit }: Props) {
   const [viewing, setViewing] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<string | null>(null)
   const { instance, definition } = grid
@@ -60,10 +61,9 @@ export function DynamicGrid({ grid, rows, errors, saving, onDelete, onAdd }: Pro
       aria-invalid={gridErrors.length > 0} aria-describedby={gridErrors.length ? instance.key + '-errors' : undefined}>
       <div className="grid-heading">
         <h2 id={instance.key + '-heading'}>{instance.label}{instance.required && <span className="required-indicator"> *</span>}</h2>
-        <button type="button" disabled={saving || !onAdd || rows.length >= 100}
-          onClick={() => onAdd?.(instance.key)} title={!onAdd ? 'Available in TR-005' : undefined}>Add {definition.type}</button>
+        <button type="button" disabled={saving || rows.length >= 100}
+          onClick={() => { setViewing(null); setDeleting(null); onAdd(instance.key) }}>Add {definition.type}</button>
       </div>
-      {!onAdd && <p className="muted">Address entry is available in the next increment (TR-005).</p>}
       {!!gridErrors.length && <ul id={instance.key + '-errors'} className="field-error">{gridErrors.map(([key, message]) => <li key={key}>{message}</li>)}</ul>}
       <div className="grid-scroll">
         <table>
@@ -75,6 +75,7 @@ export function DynamicGrid({ grid, rows, errors, saving, onDelete, onAdd }: Pro
               {instance.columns.map(column => <td key={column.key}>{displayValue(row, column.key)}</td>)}
               <td><div className="grid-actions">
                 <button type="button" disabled={saving} aria-label={'View row ' + (index + 1)} onClick={() => { setViewing(viewing === row.rowId ? null : row.rowId); setDeleting(null) }}>View</button>
+                <button type="button" disabled={saving} aria-label={'Edit row ' + (index + 1)} onClick={() => { setViewing(null); setDeleting(null); onEdit(instance.key, row.rowId) }}>Edit</button>
                 <button type="button" disabled={saving} aria-label={'Delete row ' + (index + 1)} onClick={() => { setDeleting(row.rowId); setViewing(null) }}>Delete</button>
               </div></td>
             </tr>)}
