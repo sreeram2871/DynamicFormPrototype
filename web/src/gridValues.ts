@@ -72,3 +72,27 @@ export function validateGrids(config: FormConfig, values: GridValues): FieldErro
   }
   return errors
 }
+
+/**
+ * Inserts or replaces a row in its owning configured grid using an immutable
+ * state update. Rejects missing edit targets, cross-grid or case-insensitive
+ * identifier collisions, reserved form keys and additions beyond the row limit.
+ * Preserves existing row order and other collections, leaving database writes
+ * exclusively to the main form submission.
+ */
+export function saveLocalGridRow(config: FormConfig, values: GridValues, gridKey: string, row: GridRow, editing: boolean): GridValues {
+  const grid = config.grids?.find(item => item.instance.key === gridKey)
+  if (!grid || row.componentKey !== grid.instance.componentKey || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/.test(row.rowId))
+    throw new Error('Invalid grid row.')
+  const normalized = row.rowId.toLowerCase()
+  if ((config.items ?? config.fields).some(item => item.key.toLowerCase() === normalized))
+    throw new Error('Reserved row identifier.')
+  const rows = values[gridKey] ?? []
+  const index = rows.findIndex(item => item.rowId === row.rowId)
+  const collision = Object.entries(values).some(([key, items]) => items.some(item =>
+    item.rowId.toLowerCase() === normalized && !(editing && key === gridKey && item.rowId === row.rowId)))
+  if (collision || (editing ? index < 0 : index >= 0 || rows.length >= 100))
+    throw new Error('Row identifier or collection limit is invalid.')
+  const next = { ...row, values: { ...row.values } }
+  return { ...values, [gridKey]: editing ? rows.map((item, i) => i === index ? next : item) : [...rows, next] }
+}

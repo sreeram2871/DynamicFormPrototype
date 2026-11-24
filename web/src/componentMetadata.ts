@@ -52,6 +52,31 @@ function scopeBindings(bindings: Record<string, string> | undefined, prefix: str
 }
 
 /**
+ * Qualifies reusable child fields and their API dependencies within one instance.
+ * Copies path and query bindings through the existing binding validator and
+ * checks the resulting dependency graph before rendering. Both standalone
+ * components and grid editors use this function, keeping metadata immutable
+ * and preventing dependencies from crossing instance boundaries.
+ */
+export function scopeComponentFields(fields: FormField[], prefix: string): FormField[] {
+  const children = new Set(fields.map(field => field.key))
+  const scoped = fields.map(child => {
+    const dependsOn = child.dependsOn?.map(parent => {
+      if (!children.has(parent)) throw new Error('Unknown component dependency: ' + parent)
+      return prefix + '.' + parent
+    })
+    const dataSource = child.dataSource ? {
+      ...child.dataSource,
+      pathParameters: scopeBindings(child.dataSource.pathParameters, prefix, children),
+      queryParameters: scopeBindings(child.dataSource.queryParameters, prefix, children),
+    } : undefined
+    return { ...child, key: prefix + '.' + child.key, dependsOn, dataSource }
+  })
+  orderApiFields(scoped)
+  return scoped
+}
+
+/**
  * Resolves form items into a flat primitive field list and a separate
  * collections of reusable component instances and grids. Validates identifiers against
  * other instances and SQL-defined fields, scopes child keys and dependency
@@ -85,33 +110,21 @@ export function resolveFormMetadata(raw: RawFormConfig, supportedTypes: readonly
     if (!definition || !supportedTypes.includes(definition.type) || !Array.isArray(definition.fields) || !definition.fields.length) {
       throw new Error('Unsupported or empty component: ' + item.componentKey)
     }
-    const children = new Set<string>()
     const normalizedChildren = new Set<string>()
     for (const child of definition.fields) {
       checkField(child)
       if (normalizedChildren.has(child.key.toLowerCase())) throw new Error('Duplicate component field: ' + child.key)
       normalizedChildren.add(child.key.toLowerCase())
-      children.add(child.key)
     }
     if (item.type === 'grid') {
       grids.push(resolveGridMetadata(item, definition))
       continue
     }
-    const scopedFields = definition.fields.map(child => {
-      const key = item.key + '.' + child.key
-      if (keys.has(key.toLowerCase())) throw new Error('Duplicate scoped field: ' + key)
-      keys.add(key.toLowerCase())
-      const dependsOn = child.dependsOn?.map(parent => {
-        if (!children.has(parent)) throw new Error('Unknown component dependency: ' + parent)
-        return item.key + '.' + parent
-      })
-      const dataSource = child.dataSource ? {
-        ...child.dataSource,
-        pathParameters: scopeBindings(child.dataSource.pathParameters, item.key, children),
-        queryParameters: scopeBindings(child.dataSource.queryParameters, item.key, children),
-      } : undefined
-      return { ...child, key, dependsOn, dataSource }
-    })
+    const scopedFields = scopeComponentFields(definition.fields, item.key)
+    for (const field of scopedFields) {
+      if (keys.has(field.key.toLowerCase())) throw new Error('Duplicate scoped field: ' + field.key)
+      keys.add(field.key.toLowerCase())
+    }
     components.push({ instance: item, type: definition.type, fields: scopedFields })
     fields.push(...scopedFields)
   }
