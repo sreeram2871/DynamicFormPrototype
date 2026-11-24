@@ -1,21 +1,23 @@
 import type { FieldProps } from './fieldProps'
 import { RequiredMark } from './RequiredMark'
+import { FieldError } from './FieldError'
 
 /**
- * Displays a metadata-defined list using either static options or normalized API
- * results supplied by the form. Reflects loading, disabled and error states for
- * the individual field and forwards selected values through the shared change
- * handler. Keeps the existing required marker and provides an empty-state
- * message when no configured options are available.
+ * Displays a metadata-defined list with static options or API-loaded results,
+ * including independent loading and error states. Receives a separate
+ * validation message to highlight invalid selections without confusing them
+ * with failed option requests. Preserves existing required indicators and
+ * disabled behaviour, forwards changes to the parent and associates validation
+ * messages with the control.
  */
-export function ListField({ field, value, onChange, options, disabled, loading, error }: FieldProps) {
+export function ListField({ field, value, onChange, options, disabled, loading, error, validationError }: FieldProps) {
   const selectOptions = options ?? (field.options ?? []).map((option) => ({
     value: option,
     label: option,
   }))
 
   return (
-    <div className="field">
+    <div className={validationError ? "field field-invalid" : "field"}>
       <label htmlFor={field.key}>
         {field.label}
         <RequiredMark required={field.required} />
@@ -24,6 +26,8 @@ export function ListField({ field, value, onChange, options, disabled, loading, 
         id={field.key}
         value={value}
         required={field.required}
+        aria-invalid={!!validationError}
+        aria-describedby={validationError ? field.key + '-validation-error' : undefined}
         disabled={disabled || loading}
         onChange={(event) => onChange(field.key, event.currentTarget.value)}
       >
@@ -36,6 +40,7 @@ export function ListField({ field, value, onChange, options, disabled, loading, 
       </select>
       {error && <small className="error" role="alert">{error}</small>}
       {!loading && !error && options && options.length === 0 && <small className="muted">No options available.</small>}
+      <FieldError fieldKey={field.key} message={validationError} />
     </div>
   )
 }

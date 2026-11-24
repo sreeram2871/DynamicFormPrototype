@@ -6,6 +6,7 @@ import type {
   PagedResponse,
 } from '../types/formConfig'
 import type { FormRecord, SaveRecordPayload } from '../types/formRecord'
+import type { ApiProblemDetails } from '../types/validation'
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:5196'
 const TENANT_ID = import.meta.env.VITE_TENANT_ID ?? '2'
@@ -20,9 +21,17 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   }
 }
 
+/**
+ * Executes a request through the existing tenant-aware transport and parses
+ * successful responses into the requested generic type. Converts unsuccessful
+ * responses into structured API errors using the shared parser, preserving
+ * validation details while retaining compatibility with existing message-based
+ * error handling. Does not alter endpoint configuration, request payloads or
+ * tenant selection.
+ */
 async function requestJson<T>(path: string, message: string, init?: RequestInit): Promise<T> {
   const response = await request(path, init)
-  if (!response.ok) throw new Error(await readErrorMessage(response, message))
+  if (!response.ok) throw await readApiError(response, message)
   return (await response.json()) as T
 }
 
@@ -127,10 +136,17 @@ export async function executeConfiguredApi(
   throw new Error('Configured API pagination limit exceeded.')
 }
 
+/**
+ * Loads the current tenant's saved form record using the existing record
+ * endpoint. Treats HTTP 404 as the expected absence of a record and returns
+ * null, while preserving other failures as structured API errors. Successful
+ * responses retain the existing record contract so initialization and
+ * persistence behaviour remain unchanged.
+ */
 export async function getRecord(): Promise<FormRecord | null> {
   const response = await request('/api/v1/form-records/current')
   if (response.status === 404) return null
-  if (!response.ok) throw new Error(await readErrorMessage(response, 'Loading the record failed.'))
+  if (!response.ok) throw await readApiError(response, 'Loading the record failed.')
   return (await response.json()) as FormRecord
 }
 
@@ -146,18 +162,38 @@ export async function saveRecord(payload: SaveRecordPayload, isStatic: boolean):
   )
 }
 
-async function readErrorMessage(response: Response, fallback: string): Promise<string> {
+export class ApiError extends Error {
+  readonly status: number
+  readonly problem: ApiProblemDetails
+
+  /**
+   * Constructs a typed API failure that retains both the HTTP status and
+   * structured problem details supplied by the backend. Keeps the ordinary Error
+   * message available to existing callers, including the dynamic option loader,
+   * while allowing save orchestration to inspect field-specific validation data
+   * without reparsing a response body or losing error identifiers.
+   */
+  constructor(message: string, status: number, problem: ApiProblemDetails) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.problem = problem
+  }
+}
+
+/**
+ * Reads an unsuccessful HTTP response once and preserves its Problem Details
+ * payload, including validation errors and machine-readable codes. Builds a
+ * human-readable fallback when the response is not valid JSON or lacks useful
+ * details. Returns a typed error compatible with existing message-based
+ * consumers while enabling field-specific handling during form submission.
+ */
+async function readApiError(response: Response, fallback: string): Promise<ApiError> {
   try {
-    const body = (await response.json()) as {
-      title?: string
-      detail?: string
-      errors?: Record<string, string[]>
-      code?: string
-    }
+    const body = await response.json() as ApiProblemDetails
     const messages = Object.values(body.errors ?? {}).flat()
-    if (messages.length > 0) return messages.join(' ')
-    return body.detail ?? body.title ?? fallback
+    return new ApiError(messages.join(' ') || body.detail || body.title || fallback, response.status, body)
   } catch {
-    return `${fallback} (HTTP ${response.status}).`
+    return new ApiError(fallback + ' (HTTP ' + response.status + ').', response.status, {})
   }
 }

@@ -13,4 +13,5 @@ export interface FieldProps {
   disabled?: boolean
   loading?: boolean
   error?: string
+  validationError?: string
 }

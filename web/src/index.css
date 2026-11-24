@@ -138,3 +138,27 @@ button[type='submit']:disabled {
   white-space: nowrap;
   border: 0;
 }
+
+/* Validation is shown only after a failed save, not on pristine fields. */
+.validation-alert {
+  margin: 0 0 1rem;
+  border: 1px solid #b00020;
+}
+.validation-alert p,
+.validation-alert ul {
+  margin: 0.35rem 0;
+}
+.field-error {
+  color: #b00020;
+  font-size: 0.875rem;
+}
+.field [aria-invalid='true'] {
+  border-color: #b00020;
+  outline: 1px solid #b00020;
+}
+.field-invalid .radio-group,
+.field-invalid .dynamic-options {
+  border: 1px solid #b00020;
+  border-radius: 4px;
+  padding: 0.35rem;
+}

@@ -1,5 +1,3 @@
-import type { DynamicFieldConfig } from './formConfig'
-
 export interface DynamicFieldValue {
   label: string
   type: string

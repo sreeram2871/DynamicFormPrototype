@@ -2,6 +2,8 @@ import { DynamicField } from './DynamicField'
 import { ListField } from './ListField'
 import { OptionsField } from './OptionsField'
 import { TextField } from './TextField'
+import { ValidationAlert } from './ValidationAlert'
+import type { FieldErrors } from '../types/validation'
 import type { FormConfig, DynamicFieldConfig } from '../types/formConfig'
 import type { OptionsState } from '../dynamicOptions'
 import type { FormValues } from '../types/formRecord'
@@ -11,6 +13,7 @@ interface DynamicFormProps {
   values: FormValues
   visibleDynamicFields: DynamicFieldConfig[]
   optionsState: OptionsState
+  fieldErrors: FieldErrors
   isStatic: boolean
   saving: boolean
   loadingDependencies: boolean
@@ -20,17 +23,18 @@ interface DynamicFormProps {
 }
 
 /**
- * Renders configured base fields and applicable conditional fields using
- * existing reusable components. Supplies each API-backed list with its own
- * normalized options, loading state and error message rather than embedding a
- * category-specific dropdown. Delegates value changes and saving to the parent
- * component and preserves the original static and dynamic mode presentation.
+ * Renders configured base fields and currently applicable conditional fields
+ * while keeping each field's API option state separate from validation errors.
+ * Displays the shared validation summary above the form and supplies each
+ * reusable control with its own error message. Delegates changes and save
+ * requests to the application and preserves static mode behaviour.
  */
 export function DynamicForm({
   config,
   values,
   visibleDynamicFields,
   optionsState,
+  fieldErrors,
   isStatic,
   saving,
   loadingDependencies,
@@ -46,11 +50,12 @@ export function DynamicForm({
         onSubmit()
       }}
     >
+      <ValidationAlert errors={fieldErrors} />
       {config.fields.map((field) => {
         const value = values[field.key] ?? ''
 
         if (field.type === 'text') {
-          return <TextField key={field.key} field={field} value={value} onChange={onChange} />
+          return <TextField key={field.key} field={field} value={value} onChange={onChange} validationError={fieldErrors[field.key]} />
         }
 
         if (field.type === 'list') {
@@ -63,6 +68,7 @@ export function DynamicForm({
               field={field}
               value={value}
               onChange={onChange}
+              validationError={fieldErrors[field.key]}
               options={options}
               disabled={saving || state?.disabled}
               loading={state?.loading}
@@ -72,7 +78,7 @@ export function DynamicForm({
         }
 
         if (field.type === 'options') {
-          return <OptionsField key={field.key} field={field} value={value} onChange={onChange} />
+          return <OptionsField key={field.key} field={field} value={value} onChange={onChange} validationError={fieldErrors[field.key]} />
         }
 
         return null
@@ -89,6 +95,7 @@ export function DynamicForm({
               key={field.id}
               field={field}
               value={values[field.label] ?? ''}
+              validationError={fieldErrors[field.label]}
               onChange={onChange}
             />
           ))}
