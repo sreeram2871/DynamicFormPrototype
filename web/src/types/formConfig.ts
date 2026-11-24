@@ -8,7 +8,8 @@ export interface FormField {
   required: boolean
   default: string | null
   options?: string[]
-  optionsSource?: 'categories'
+  dependsOn?: string[]
+  dataSource?: ApiConfiguration
 }
 
 export interface CategoryOption {
@@ -48,4 +49,24 @@ export interface FormConfig {
   dynamicFields: DynamicFieldConfig[]
   controllingFields: string[]
   categories: CategoryOption[]
+}
+
+export interface FieldOption {
+  value: string
+  label: string
+}
+
+export interface ApiConfiguration {
+  method: 'GET'
+  url: string
+  pathParameters?: Record<string, string>
+  queryParameters?: Record<string, string>
+  responseMapping: { items: string; value: string; label: string }
+}
+
+export interface FieldOptionsState {
+  options: FieldOption[]
+  loading: boolean
+  disabled: boolean
+  error?: string
 }

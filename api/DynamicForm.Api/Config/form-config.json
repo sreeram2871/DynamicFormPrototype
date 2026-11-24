@@ -1,9 +1,78 @@
 {
-  "controllingFields": ["category", "priority", "studentStatus", "designation"],
+  "controllingFields": [
+    "category",
+    "priority",
+    "studentStatus",
+    "designation"
+  ],
   "fields": [
-    { "key": "name", "label": "Name", "type": "text", "required": true, "default": "" },
-    { "key": "category", "label": "Category", "type": "list", "required": true, "default": "General", "optionsSource": "categories", "options": ["General", "Finance", "Operations"] },
-    { "key": "priority", "label": "Priority", "type": "options", "required": true, "default": "Medium", "options": ["Low", "Medium", "High"] },
-    { "key": "studentStatus", "label": "Are you a student?", "type": "options", "required": true, "default": "Yes", "options": ["Yes", "No"] }
+    {
+      "key": "name",
+      "label": "Name",
+      "type": "text",
+      "required": true,
+      "default": ""
+    },
+    {
+      "key": "category",
+      "label": "Category",
+      "type": "list",
+      "required": true,
+      "default": "General",
+      "dataSource": {
+        "method": "GET",
+        "url": "/api/v1/categories",
+        "responseMapping": {
+          "items": "items",
+          "value": "id",
+          "label": "name"
+        }
+      }
+    },
+    {
+      "key": "categoryDependentOptionId",
+      "label": "Dependent Category",
+      "type": "list",
+      "required": false,
+      "default": null,
+      "dependsOn": [
+        "category"
+      ],
+      "dataSource": {
+        "method": "GET",
+        "url": "/api/v1/categories/{parentCategoryId}/dependent-options",
+        "pathParameters": {
+          "parentCategoryId": "$category"
+        },
+        "responseMapping": {
+          "items": "items",
+          "value": "id",
+          "label": "label"
+        }
+      }
+    },
+    {
+      "key": "priority",
+      "label": "Priority",
+      "type": "options",
+      "required": true,
+      "default": "Medium",
+      "options": [
+        "Low",
+        "Medium",
+        "High"
+      ]
+    },
+    {
+      "key": "studentStatus",
+      "label": "Are you a student?",
+      "type": "options",
+      "required": true,
+      "default": "Yes",
+      "options": [
+        "Yes",
+        "No"
+      ]
+    }
   ]
 }

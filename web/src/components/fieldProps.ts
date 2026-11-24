@@ -10,4 +10,7 @@ export interface FieldProps {
   value: string
   onChange: (key: string, value: string) => void
   options?: SelectOption[]
+  disabled?: boolean
+  loading?: boolean
+  error?: string
 }
