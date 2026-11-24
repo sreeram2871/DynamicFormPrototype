@@ -64,7 +64,7 @@ export function DynamicForm({
               value={value}
               onChange={onChange}
               options={options}
-              disabled={loadingDependentOptions || state?.disabled}
+              disabled={saving || state?.disabled}
               loading={state?.loading}
               error={state?.error}
             />

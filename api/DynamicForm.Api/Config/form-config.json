@@ -30,6 +30,28 @@
       }
     },
     {
+      "key": "categoryDependentOptionId",
+      "label": "Dependent Category",
+      "type": "list",
+      "required": false,
+      "default": null,
+      "dependsOn": [
+        "category"
+      ],
+      "dataSource": {
+        "method": "GET",
+        "url": "/api/v1/categories/{parentCategoryId}/dependent-options",
+        "pathParameters": {
+          "parentCategoryId": "$category"
+        },
+        "responseMapping": {
+          "items": "items",
+          "value": "id",
+          "label": "label"
+        }
+      }
+    },
+    {
       "key": "priority",
       "label": "Priority",
       "type": "options",
@@ -51,28 +73,6 @@
         "Yes",
         "No"
       ]
-    },
-    {
-      "key": "categoryDependentOptionId",
-      "label": "Dependent Category",
-      "type": "list",
-      "required": false,
-      "default": null,
-      "dependsOn": [
-        "category"
-      ],
-      "dataSource": {
-        "method": "GET",
-        "url": "/api/v1/categories/{parentCategoryId}/dependent-options",
-        "pathParameters": {
-          "parentCategoryId": "$category"
-        },
-        "responseMapping": {
-          "items": "items",
-          "value": "id",
-          "label": "label"
-        }
-      }
     }
   ]
 }

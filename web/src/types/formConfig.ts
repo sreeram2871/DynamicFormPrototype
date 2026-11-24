@@ -49,7 +49,6 @@ export interface FormConfig {
   dynamicFields: DynamicFieldConfig[]
   controllingFields: string[]
   categories: CategoryOption[]
-  apiOptions?: Record<string, FieldOption[]>
 }
 
 export interface FieldOption {
