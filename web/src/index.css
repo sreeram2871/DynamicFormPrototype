@@ -184,3 +184,22 @@ button[type='submit']:disabled {
 @media (max-width: 480px) {
   .address-fields { grid-template-columns: 1fr; }
 }
+
+/* Metadata-driven collections share the existing form validation styles. */
+main { max-width: 900px; }
+.dynamic-grid { border: 1px solid #d1d5db; border-radius: 8px; padding: 1rem; margin: 0 0 1rem; min-width: 0; }
+.dynamic-grid[aria-invalid='true'] { border-color: #b00020; }
+.grid-heading, .grid-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.grid-heading { justify-content: space-between; }
+.grid-heading h2 { margin: 0; font-size: 1.1rem; }
+.grid-scroll { overflow-x: auto; margin-top: .75rem; }
+.dynamic-grid table { border-collapse: collapse; width: 100%; text-align: left; font-size: .875rem; }
+.dynamic-grid th, .dynamic-grid td { padding: .65rem; border-bottom: 1px solid #ddd; overflow-wrap: anywhere; }
+.dynamic-grid th { background: #f5f6f8; }
+.dynamic-grid button { font: inherit; padding: .35rem .6rem; cursor: pointer; }
+.dynamic-grid button:disabled { cursor: not-allowed; }
+.grid-detail { padding: .75rem; border: 1px solid #ddd; border-radius: 4px; margin-top: .75rem; }
+.grid-detail dl div { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-bottom: .4rem; }
+.grid-detail dt { font-weight: 600; }
+.grid-detail dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { main { margin: 0; padding: 1rem; } }

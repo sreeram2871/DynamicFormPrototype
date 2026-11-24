@@ -15,7 +15,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
 {
     /// <summary>
     /// Retrieves the current tenant's form record together with its persisted dynamic
-    /// fields and reusable component instances. Loads both dependent collections before
+    /// fields, reusable component instances and ordered grid rows. Loads dependent collections before
     /// mapping the response, keeping all values isolated by the owning tenant. Returns
     /// the existing structured not-found response when no record exists and leaves
     /// configuration-driven rendering decisions to the client.
@@ -46,8 +46,8 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
     /// Validates and saves the current tenant's form record using the submitted base
     /// values and applicable dynamic definitions. Rejects invalid category selections,
     /// conditional rule conflicts and missing mandatory values, including reusable
-    /// component fields. Preserves hidden dynamic values and omitted components.
-    /// Persists all validated values atomically and returns structured problems or the saved record.
+    /// component and grid fields. Rejects invalid grid metadata and preserves hidden values and omitted optional collections.
+    /// Persists validated changes atomically and returns structured problems or the saved record.
     /// </summary>
     [HttpPut]
     [HttpPut("/api/v1/form-records/current")]
@@ -211,21 +211,28 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             }
         }
 
-        if (dto.Components is not null)
         {
+            // Required grid rules also apply when the request omits its grid collection.
             var path = Path.Combine(environment.ContentRootPath, "Config", "form-config.json");
             await using var stream = System.IO.File.OpenRead(path);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var configurationError = GridMetadataValidator.Validate(document.RootElement);
+            if (configurationError is not null)
+                return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                    title: "Invalid form configuration", detail: configurationError);
             var componentErrors = await ComponentPersistence.ValidateAsync(
-                document.RootElement, dto.Components, db, tenantId, cancellationToken);
+                document.RootElement, dto.Components, db, tenantId, cancellationToken, record);
+            var gridErrors = await GridPersistence.ValidateAsync(document.RootElement, dto.Grids,
+                record, db, tenantId, cancellationToken);
+            foreach (var (key, messages) in gridErrors) componentErrors[key] = messages;
             if (componentErrors.Count > 0)
             {
                 var validation = new ValidationProblemDetails(componentErrors)
                 {
                     Type = "https://example.invalid/problems/validation",
-                    Title = "Component validation failed",
+                    Title = "Component or grid validation failed",
                     Status = StatusCodes.Status422UnprocessableEntity,
-                    Detail = "Please correct the component values before saving.",
+                    Detail = "Please correct the component and grid values before saving.",
                     Instance = HttpContext.Request.Path
                 };
                 validation.Extensions["code"] = "VALIDATION_FAILED";
@@ -235,6 +242,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
 
         dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
         ComponentPersistence.Apply(record, dto.Components, db);
+        GridPersistence.Apply(record, dto.Grids, db);
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation(
             "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",

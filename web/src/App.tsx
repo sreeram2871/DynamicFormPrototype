@@ -5,6 +5,8 @@ import { componentRegistry } from './components/componentRegistry'
 import { resolveFormMetadata } from './componentMetadata'
 import { buildInitialValues, toSavePayload } from './formValues'
 import type { DynamicFieldConfig, FormConfig, FormField } from './types/formConfig'
+import { buildGridValues, removeGridRow, validateGrids } from './gridValues'
+import type { GridValues } from './types/gridRecord'
 import type { FormValues } from './types/formRecord'
 import { getValidationFields, validateForm, mapServerErrors } from './formValidation'
 import type { FieldErrors } from './types/validation'
@@ -70,11 +72,13 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
  * Renders the form and notices while preventing saves during outstanding
  * requests or invalid option loading. Derives client errors from current
  * metadata after the first save attempt and retains mapped server errors.
- * Expands reusable component definitions and restores persisted component values.
+ * Expands reusable component definitions and restores persisted component and grid values.
  */
 function App() {
   const [config, setConfig] = useState<FormConfig | null>(null)
   const [values, setValues] = useState<FormValues>({})
+  const [gridValues, setGridValues] = useState<GridValues>({})
+  const gridValuesRef = useRef<GridValues>({})
   const [visibleDynamicFields, setVisibleDynamicFields] = useState<DynamicFieldConfig[]>([])
   const [optionsState, setOptionsState] = useState<OptionsState>({})
   const [error, setError] = useState<string | null>(null)
@@ -94,6 +98,12 @@ function App() {
   for (const field of validationFields) {
     const message = clientErrors[field.key] ?? serverErrors[field.key]
     if (message) fieldErrors[field.key] = message
+  }
+  if (config) {
+    for (const [key, message] of Object.entries(serverErrors)) {
+      if (config.grids?.some(grid => key === grid.instance.key || key.startsWith(grid.instance.key + '.'))) fieldErrors[key] = message
+    }
+    if (saveAttempted) Object.assign(fieldErrors, validateGrids(config, gridValues))
   }
   const savingRef = useRef(false)
   const dependencyRequestRef = useRef(0)
@@ -130,7 +140,7 @@ function App() {
       const fields = await resolveVisibleFields(currentConfig, currentValues)
       if (requestId === dependencyRequestRef.current) {
         setVisibleDynamicFields(fields)
-        setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => currentConfig.fields.some(field => field.key === key) || fields.some(field => field.label === key && field.required))))
+        setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => (currentConfig.fields.some(field => field.key === key) || currentConfig.grids?.some(grid => key === grid.instance.key || key.startsWith(grid.instance.key + '.'))) || fields.some(field => field.label === key && field.required))))
       }
     } catch (e) {
       if (requestId === dependencyRequestRef.current) {
@@ -138,7 +148,7 @@ function App() {
         conditionalErrorRef.current = message
         setConditionalLoadError(message)
         setVisibleDynamicFields([])
-        setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => currentConfig.fields.some(field => field.key === key))))
+        setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => (currentConfig.fields.some(field => field.key === key) || currentConfig.grids?.some(grid => key === grid.instance.key || key.startsWith(grid.instance.key + '.'))))))
         setNotice({
           kind: 'error',
           text: e instanceof Error ? e.message : 'Loading dependent fields failed.',
@@ -187,6 +197,8 @@ function App() {
           : []
 
         if (cancelled) return
+        gridValuesRef.current = buildGridValues(loadedConfig, record)
+        setGridValues(gridValuesRef.current)
         setConfig(loadedConfig)
         valuesRef.current = loaded.values
         optionsRef.current = loaded.state
@@ -259,12 +271,27 @@ function App() {
   }
 
   /**
+   * Removes a confirmed grid row from the current local form state and clears
+   * obsolete server messages associated with that collection. Uses the same
+   * save guard as primitive input changes and updates the latest state reference
+   * before rendering. Does not send a request until the main form is saved.
+   */
+  function handleDeleteGridRow(gridKey: string, rowId: string) {
+    if (savingRef.current) return
+    gridValuesRef.current = removeGridRow(gridValuesRef.current, gridKey, rowId)
+    setGridValues(gridValuesRef.current)
+    setNotice(null)
+    setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) =>
+      key !== gridKey && !key.startsWith(gridKey + '.'))))
+  }
+
+  /**
    * Validates all applicable required fields using the shared validator before
    * submitting the existing save payload. Focuses the first invalid control and
    * stops invalid requests. Preserves structured server validation messages, maps
    * them to visible fields, and clears validation state after successful
    * persistence while restoring server-returned component values and maintaining
-   * existing loading guards. Keeps saved component instances independent.
+   * existing loading guards. Validates and restores independent grid collections as well.
    */
   async function handleSubmit() {
     if (!config || savingRef.current || conditionalLoadingRef.current || Object.values(optionsRef.current).some(field => field.loading)) return
@@ -286,13 +313,21 @@ function App() {
       return
     }
 
+    const gridErrors = validateGrids(config, gridValuesRef.current)
+    if (Object.keys(gridErrors).length) {
+      setFocusField(Object.keys(gridErrors)[0].split('.')[0])
+      return
+    }
+
     savingRef.current = true
     setSaving(true)
     setNotice(null)
 
     try {
-      const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config)
+      const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config, gridValuesRef.current)
       const saved = await saveRecord(payload, isStatic)
+      gridValuesRef.current = buildGridValues(config, saved)
+      setGridValues(gridValuesRef.current)
       valuesRef.current = buildInitialValues(config, saved)
       setValues(valuesRef.current)
       setSaveAttempted(false)
@@ -302,11 +337,13 @@ function App() {
       if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
         const field = e.problem.field ?? (e.problem.code === 'INVALID_STUDENT_STATUS' ? 'studentStatus' : e.problem.code === 'CATEGORY_NOT_FOUND' ? 'category' : e.problem.code === 'DEPENDENT_OPTION_PARENT_MISMATCH' ? 'categoryDependentOptionId' : undefined)
         const problemErrors = e.problem.errors ?? (field ? { [field]: [e.message] } : {})
-        const mapped = mapServerErrors(getValidationFields(config, visibleDynamicFields, isStatic, valuesRef.current), problemErrors)
-        setServerErrors(mapped.errors)
+        const gridErrors = Object.fromEntries(Object.entries(problemErrors).filter(([key]) => config.grids?.some(grid => key === grid.instance.key || key.startsWith(grid.instance.key + '.'))).map(([key, messages]) => [key, messages.join(' ')]))
+        const mapped = mapServerErrors(getValidationFields(config, visibleDynamicFields, isStatic, valuesRef.current), Object.fromEntries(Object.entries(problemErrors).filter(([key]) => !Object.hasOwn(gridErrors, key))))
+        setServerErrors({ ...mapped.errors, ...gridErrors })
         const first = validationFields.find(field => mapped.errors[field.key])?.key
-        if (first) setFocusField(first)
-        if (mapped.general.length || !first) setNotice({ kind: 'error', text: mapped.general.join(' ') || e.message })
+        const gridFocus = Object.keys(gridErrors)[0]?.split('.')[0]
+        if (first || gridFocus) setFocusField(first ?? gridFocus)
+        if (mapped.general.length || (!first && !gridFocus)) setNotice({ kind: 'error', text: mapped.general.join(' ') || e.message })
       } else {
         setNotice({ kind: 'error', text: e instanceof Error ? e.message : 'Saving failed.' })
       }
@@ -333,6 +370,8 @@ function App() {
           loadingDependencies={loadingDependencies}
           loadingDependentOptions={loadingDependentOptions}
           onChange={(key, value) => void handleChange(key, value)}
+          gridValues={gridValues}
+          onDeleteGridRow={handleDeleteGridRow}
           onSubmit={() => void handleSubmit()}
         />
       )}

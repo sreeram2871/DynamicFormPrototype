@@ -1,5 +1,7 @@
 import type { ComponentDefinition, FormItem, ResolvedComponent } from './componentConfig'
 
+import type { ResolvedGrid } from './gridConfig'
+
 // Static fields are described by form-config.json. Dynamic fields are loaded from SQL Server.
 export type FieldType = 'text' | 'list' | 'options'
 
@@ -57,6 +59,7 @@ export interface FormConfig {
   fields: FormField[]
   items?: FormItem[]
   components?: ResolvedComponent[]
+  grids?: ResolvedGrid[]
   dynamicFields: DynamicFieldConfig[]
   controllingFields: string[]
   categories: CategoryOption[]

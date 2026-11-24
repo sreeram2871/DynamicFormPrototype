@@ -10,4 +10,5 @@ public sealed record FormRecordDto(
     string StudentStatus,
     string Priority,
     List<DynamicFieldDto> DynamicFields,
-    List<ComponentValueDto> Components);
+    List<ComponentValueDto> Components,
+    List<GridValueDto> Grids);

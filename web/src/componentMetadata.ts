@@ -3,6 +3,9 @@ import type { FormValues } from './types/formRecord'
 import type { ResolvedComponent } from './types/componentConfig'
 import { orderApiFields } from './dynamicOptions.ts'
 
+import type { ResolvedGrid } from './types/gridConfig'
+import { resolveGridMetadata } from './gridMetadata.ts'
+
 const keyPattern = /^[A-Za-z][A-Za-z0-9_-]*$/
 const primitiveTypes = new Set(['text', 'list', 'options'])
 
@@ -50,7 +53,7 @@ function scopeBindings(bindings: Record<string, string> | undefined, prefix: str
 
 /**
  * Resolves form items into a flat primitive field list and a separate
- * collection of reusable component instances. Validates identifiers against
+ * collections of reusable component instances and grids. Validates identifiers against
  * other instances and SQL-defined fields, scopes child keys and dependency
  * bindings, and checks the dependency graph before any API request. Returns new metadata
  * suitable for existing API and validation utilities without modifying shared
@@ -63,12 +66,13 @@ export function resolveFormMetadata(raw: RawFormConfig, supportedTypes: readonly
   const keys = new Set(raw.dynamicFields.map(field => field.label.toLowerCase()))
   const fields: FormField[] = []
   const components: ResolvedComponent[] = []
+  const grids: ResolvedGrid[] = []
   for (const item of raw.fields) {
     if (!item || typeof item.key !== 'string' || !keyPattern.test(item.key) || keys.has(item.key.toLowerCase())) {
       throw new Error('Invalid or duplicate form key: ' + item?.key)
     }
     keys.add(item.key.toLowerCase())
-    if (item.type !== 'component') {
+    if (item.type !== 'component' && item.type !== 'grid') {
       checkField(item)
       fields.push(item)
       continue
@@ -88,6 +92,10 @@ export function resolveFormMetadata(raw: RawFormConfig, supportedTypes: readonly
       if (normalizedChildren.has(child.key.toLowerCase())) throw new Error('Duplicate component field: ' + child.key)
       normalizedChildren.add(child.key.toLowerCase())
       children.add(child.key)
+    }
+    if (item.type === 'grid') {
+      grids.push(resolveGridMetadata(item, definition))
+      continue
     }
     const scopedFields = definition.fields.map(child => {
       const key = item.key + '.' + child.key
@@ -114,7 +122,8 @@ export function resolveFormMetadata(raw: RawFormConfig, supportedTypes: readonly
     throw new Error('Base API fields cannot depend on component values.')
   }
   orderApiFields(fields)
-  return { ...raw, fields, items: raw.fields, components, categories: [] }
+  if (raw.controllingFields?.some(key => grids.some(grid => grid.instance.key.toLowerCase() === key.toLowerCase()))) throw new Error('Grid fields cannot control SQL conditional rules.')
+  return { ...raw, fields, items: raw.fields, components, grids, categories: [] }
 }
 
 /**

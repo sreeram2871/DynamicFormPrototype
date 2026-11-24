@@ -234,12 +234,15 @@ namespace DynamicForm.Api.Data.Migrations
                         .HasColumnType("int");
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
                     b.Property<string>("ComponentKey").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<int>("DisplayOrder").HasColumnType("int");
+                    b.Property<string>("GridKey").HasMaxLength(100).HasColumnType("nvarchar(100)");
                     b.Property<int>("FormRecordId").HasColumnType("int");
                     b.Property<string>("InstanceKey").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
                     b.Property<int>("TenantId").HasColumnType("int");
                     b.Property<string>("ValuesJson").IsRequired().HasColumnType("nvarchar(max)");
                     b.HasKey("Id");
                     b.HasIndex("TenantId", "FormRecordId", "InstanceKey").IsUnique();
+                    b.HasIndex("TenantId", "FormRecordId", "GridKey", "DisplayOrder");
                     b.ToTable("FormComponentValues", t =>
                         t.HasCheckConstraint("CK_FormComponentValues_ValuesJson", "ISJSON([ValuesJson]) = 1"));
                 });
