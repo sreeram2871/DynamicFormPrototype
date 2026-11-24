@@ -216,7 +216,8 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             var path = Path.Combine(environment.ContentRootPath, "Config", "form-config.json");
             await using var stream = System.IO.File.OpenRead(path);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
-            var componentErrors = ComponentPersistence.Validate(document.RootElement, dto.Components);
+            var componentErrors = await ComponentPersistence.ValidateAsync(
+                document.RootElement, dto.Components, db, tenantId, cancellationToken);
             if (componentErrors.Count > 0)
             {
                 var validation = new ValidationProblemDetails(componentErrors)

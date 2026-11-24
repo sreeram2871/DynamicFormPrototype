@@ -10,12 +10,14 @@ internal static class ComponentPersistence
     /// <summary>
     /// Validates submitted component instances against the trusted server configuration
     /// before any record is saved. Rejects unknown or duplicate instances, unexpected
-    /// child keys, missing required values and invalid configured options. Optional
-    /// empty instances are accepted as explicit clears. Omission preserves older client
-    /// compatibility; when supplied, required instances must be included.
+    /// child keys, missing required values and invalid static or supported API options.
+    /// Resolves dependent selections within the same instance and tenant. Optional empty
+    /// instances clear stored values; an omitted collection preserves legacy compatibility.
     /// </summary>
 
-    public static Dictionary<string, string[]> Validate(JsonElement root, List<ComponentValueDto>? submitted)
+    public static async Task<Dictionary<string, string[]>> ValidateAsync(
+        JsonElement root, List<ComponentValueDto>? submitted, AppDbContext db,
+        int tenantId, CancellationToken cancellationToken)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         if (submitted is null) return errors;
@@ -58,8 +60,13 @@ internal static class ComponentPersistence
                 }
                 if (value.Length > 4000)
                     errors[scoped] = ["Value exceeds 4000 characters."];
-                else if (field.TryGetProperty("dataSource", out _))
-                    errors[scoped] = ["API-backed component persistence requires a server-side option validator."];
+                else if (field.TryGetProperty("dataSource", out var source))
+                {
+                    var error = await ComponentApiOptions.ValidateAsync(
+                        db, tenantId, field, source, component.Values, value, cancellationToken);
+                    if (error is not null)
+                        errors[scoped] = [error];
+                }
                 else if (field.TryGetProperty("options", out var options) &&
                     !options.EnumerateArray().Any(option => option.GetString() == value))
                     errors[scoped] = ["Value is not a configured option."];
