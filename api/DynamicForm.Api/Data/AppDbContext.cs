@@ -19,8 +19,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     /// Configures the relational model for tenant-owned records, category selections,
     /// conditional fields and reusable component instances. Uses a composite principal
     /// key for component ownership, a unique instance index to prevent duplicate
-    /// saves and a JSON check constraint to guard serialized data. Retains existing
-    /// relationships and indexes so previous features remain compatible.
+    /// saves and a JSON check constraint to guard serialized data. Adds optional grid
+    /// ownership and an ordered lookup index while retaining standalone component relationships.
     /// </summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -72,7 +72,9 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         var component = modelBuilder.Entity<FormComponentValue>();
         component.Property(v => v.ComponentKey).HasMaxLength(100).IsRequired();
         component.Property(v => v.InstanceKey).HasMaxLength(100).IsRequired();
+        component.Property(v => v.GridKey).HasMaxLength(100);
         component.Property(v => v.ValuesJson).IsRequired();
+        component.HasIndex(v => new { v.TenantId, v.FormRecordId, v.GridKey, v.DisplayOrder });
         component.HasIndex(v => new { v.TenantId, v.FormRecordId, v.InstanceKey }).IsUnique();
         component.HasOne<FormRecord>()
             .WithMany(r => r.ComponentValues)
