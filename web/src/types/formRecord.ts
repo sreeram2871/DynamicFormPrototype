@@ -5,6 +5,12 @@ export interface DynamicFieldValue {
   format: string
 }
 
+export interface ComponentValue {
+  componentKey: string
+  instanceKey: string
+  values: Record<string, string | null>
+}
+
 export interface FormRecord {
   name: string
   category: string
@@ -13,6 +19,7 @@ export interface FormRecord {
   studentStatus: string
   priority: string
   dynamicFields: DynamicFieldValue[]
+  components?: ComponentValue[]
 }
 
 export interface SaveDynamicField {
@@ -28,6 +35,7 @@ export interface SaveRecordPayload {
   studentStatus: string
   priority: string
   dynamicFields: SaveDynamicField[]
+  components?: ComponentValue[]
 }
 
 export type FormValues = Record<string, string>

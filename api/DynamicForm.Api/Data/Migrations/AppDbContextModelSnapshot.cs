@@ -227,6 +227,23 @@ namespace DynamicForm.Api.Data.Migrations
                     b.ToTable("DynamicFieldValues");
                 });
 
+            modelBuilder.Entity("DynamicForm.Api.Models.FormComponentValue", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+                    b.Property<string>("ComponentKey").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<int>("FormRecordId").HasColumnType("int");
+                    b.Property<string>("InstanceKey").IsRequired().HasMaxLength(100).HasColumnType("nvarchar(100)");
+                    b.Property<int>("TenantId").HasColumnType("int");
+                    b.Property<string>("ValuesJson").IsRequired().HasColumnType("nvarchar(max)");
+                    b.HasKey("Id");
+                    b.HasIndex("TenantId", "FormRecordId", "InstanceKey").IsUnique();
+                    b.ToTable("FormComponentValues", t =>
+                        t.HasCheckConstraint("CK_FormComponentValues_ValuesJson", "ISJSON([ValuesJson]) = 1"));
+                });
+
             modelBuilder.Entity("DynamicForm.Api.Models.FormRecord", b =>
                 {
                     b.Property<int>("Id")
@@ -261,6 +278,8 @@ namespace DynamicForm.Api.Data.Migrations
                         .HasColumnType("int");
 
                     b.HasKey("Id");
+
+                    b.HasAlternateKey("TenantId", "Id").HasName("AK_FormRecords_TenantId_Id");
 
                     b.HasIndex("TenantId")
                         .IsUnique();
@@ -305,6 +324,16 @@ namespace DynamicForm.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("DynamicForm.Api.Models.FormComponentValue", b =>
+                {
+                    b.HasOne("DynamicForm.Api.Models.FormRecord", null)
+                        .WithMany("ComponentValues")
+                        .HasForeignKey("TenantId", "FormRecordId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("DynamicForm.Api.Models.FormRecord", b =>
                 {
                     b.HasOne("DynamicForm.Api.Models.Category", null)
@@ -327,6 +356,7 @@ namespace DynamicForm.Api.Data.Migrations
 
             modelBuilder.Entity("DynamicForm.Api.Models.FormRecord", b =>
                 {
+                    b.Navigation("ComponentValues");
                     b.Navigation("DynamicFieldValues");
                 });
 #pragma warning restore 612, 618

@@ -11,4 +11,5 @@ public sealed record SaveRecordDto(
     List<SaveDynamicFieldDto>? DynamicFields,
     int? CategoryId = null,
     int? CategoryDependentOptionId = null,
-    string StudentStatus = "Yes");
+    string StudentStatus = "Yes",
+    List<ComponentValueDto>? Components = null);

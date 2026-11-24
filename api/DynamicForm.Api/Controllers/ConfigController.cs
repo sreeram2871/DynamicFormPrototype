@@ -15,6 +15,13 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
     private const int DefaultPageSize = 50;
     private const int MaximumPageSize = 100;
 
+    /// <summary>
+    /// Retrieves base form metadata, reusable component definitions and tenant-specific
+    /// dynamic field definitions through the existing configuration endpoint.
+    /// Supplies an empty component definition object for older configuration files
+    /// and rejects malformed component collections explicitly. Preserves the original
+    /// controlling fields and response structure while exposing additive component metadata.
+    /// </summary>
     [HttpGet]
     [HttpGet("/api/form/config")]
     [HttpGet("/api/v1/form-configurations")]
@@ -27,6 +34,12 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
         var root = document.RootElement;
         var fields = root.GetProperty("fields").Clone();
         var controllingFields = ReadControllingFields(root);
+        var components = root.TryGetProperty("componentDefinitions", out var componentDefinitions)
+            ? componentDefinitions.Clone()
+            : JsonSerializer.SerializeToElement(new Dictionary<string, object>());
+        if (components.ValueKind != JsonValueKind.Object)
+            return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                title: "Invalid form configuration", detail: "Component definitions must be an object.");
 
         var definitions = await db.DynamicFieldDefinitions.AsNoTracking()
             .Where(d => d.TenantId == tenantId)
@@ -35,7 +48,8 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
         return new FormConfigDto(
             fields,
             definitions.Select(d => d.ToDto()).ToList(),
-            controllingFields);
+            controllingFields,
+            components);
     }
 
     [HttpGet("dependent-fields")]

@@ -2,7 +2,7 @@ import type {
   ApiConfiguration,
   FieldOption,
   DynamicFieldConfig,
-  FormConfig,
+  RawFormConfig,
   PagedResponse,
 } from '../types/formConfig'
 import type { FormRecord, SaveRecordPayload } from '../types/formRecord'
@@ -35,8 +35,16 @@ async function requestJson<T>(path: string, message: string, init?: RequestInit)
   return (await response.json()) as T
 }
 
-export async function getConfig(): Promise<FormConfig> {
-  return requestJson<FormConfig>('/api/v1/form-configurations', 'Loading the form configuration failed.')
+/**
+ * Retrieves the raw form configuration including optional reusable component
+ * definitions and instance references. Leaves metadata expansion to the shared
+ * component processor before the application initializes values or API
+ * dependencies. Uses the existing tenant-aware request helper and versioned
+ * endpoint, preserving compatibility with configurations containing only
+ * primitive fields and conditional definitions.
+ */
+export async function getConfig(): Promise<RawFormConfig> {
+  return requestJson<RawFormConfig>('/api/v1/form-configurations', 'Loading the form configuration failed.')
 }
 
 export async function getDependentFields(

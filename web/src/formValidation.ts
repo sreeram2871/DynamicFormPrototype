@@ -1,18 +1,24 @@
 import type { FormConfig, DynamicFieldConfig } from './types/formConfig'
 import type { FormValues } from './types/formRecord'
+import { isComponentActive } from './componentMetadata.ts'
 import type { ValidationField, ValidationResult, FieldErrors } from './types/validation'
 
 /**
- * Converts base form metadata and currently applicable dynamic definitions into
- * a single ordered validation contract. Uses metadata keys for base fields and
- * definition labels for dynamic fields, retaining the effective required flags
- * returned by the server. Excludes dynamic fields entirely in static mode so
- * hidden stored values never prevent saving.
+ * Normalizes base, applicable SQL dynamic and reusable component fields into
+ * one ordered validation list. Applies component-level required semantics to
+ * child fields using current scoped values, and includes instance names in
+ * error labels. Omits dynamic fields in static mode and matches the rendered
+ * control order so the first invalid field receives appropriate focus.
  */
-export function getValidationFields(config: FormConfig, visible: DynamicFieldConfig[], isStatic: boolean): ValidationField[] {
+export function getValidationFields(config: FormConfig, visible: DynamicFieldConfig[], isStatic: boolean, values: FormValues = {}): ValidationField[] {
+  const componentKeys = new Set((config.components ?? []).flatMap(component => component.fields.map(field => field.key)))
   return [
-    ...config.fields.map(field => ({ key: field.key, label: field.label, required: field.required, type: field.type })),
+    ...config.fields.filter(field => !componentKeys.has(field.key)).map(field => ({ key: field.key, label: field.label, required: field.required, type: field.type })),
     ...(isStatic ? [] : visible.map(field => ({ key: field.label, label: field.title, required: field.required, type: field.type }))),
+    ...(config.components ?? []).flatMap(component => component.fields.map(field => ({
+      key: field.key, label: component.instance.label + ' - ' + field.label,
+      required: isComponentActive(component, values) && field.required, type: field.type,
+    }))),
   ]
 }
 

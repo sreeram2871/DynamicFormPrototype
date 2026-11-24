@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DynamicForm.Api.Dtos;
 using DynamicForm.Api.Models;
 
@@ -5,6 +6,13 @@ namespace DynamicForm.Api.Mapping;
 
 internal static class FormRecordMapping
 {
+    /// <summary>
+    /// Maps a tenant-owned form record to the existing response contract, including
+    /// base values, configured dynamic field values and independently stored reusable
+    /// component instances. Deserializes each component object into its original child
+    /// keys so the frontend can restore scoped values. Keeps the stored component
+    /// representation independent of any particular renderer or address definition.
+    /// </summary>
     public static FormRecordDto ToDto(this FormRecord record, IReadOnlyList<DynamicFieldDefinition> definitions) => new(
         record.Name,
         record.Category,
@@ -18,6 +26,10 @@ internal static class FormRecordMapping
                 definition.Type,
                 record.DynamicFieldValues.FirstOrDefault(v => v.DynamicFieldDefinitionId == definition.Id)?.Value,
                 definition.Format))
+            .ToList(),
+        record.ComponentValues.Select(value => new ComponentValueDto(
+            value.ComponentKey, value.InstanceKey,
+            JsonSerializer.Deserialize<Dictionary<string, string?>>(value.ValuesJson) ?? new()))
             .ToList());
 
     // Only applicable fields are updated. Hidden values remain in storage so they can be

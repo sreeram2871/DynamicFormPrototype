@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
+import { componentRegistry } from './components/componentRegistry'
+import { resolveFormMetadata } from './componentMetadata'
 import { buildInitialValues, toSavePayload } from './formValues'
 import type { DynamicFieldConfig, FormConfig, FormField } from './types/formConfig'
 import type { FormValues } from './types/formRecord'
@@ -68,6 +70,7 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
  * Renders the form and notices while preventing saves during outstanding
  * requests or invalid option loading. Derives client errors from current
  * metadata after the first save attempt and retains mapped server errors.
+ * Expands reusable component definitions and restores persisted component values.
  */
 function App() {
   const [config, setConfig] = useState<FormConfig | null>(null)
@@ -85,7 +88,7 @@ function App() {
   const [saveAttempted, setSaveAttempted] = useState(false)
   const [serverErrors, setServerErrors] = useState<FieldErrors>({})
   const [focusField, setFocusField] = useState<string | null>(null)
-  const validationFields = config ? getValidationFields(config, loadingDependencies ? [] : visibleDynamicFields, isStatic) : []
+  const validationFields = config ? getValidationFields(config, loadingDependencies ? [] : visibleDynamicFields, isStatic, values) : []
   const clientErrors: FieldErrors = saveAttempted ? validateForm(validationFields, values).errors : Object.create(null)
   const fieldErrors: FieldErrors = Object.create(null)
   for (const field of validationFields) {
@@ -156,26 +159,29 @@ function App() {
      * Retrieves configuration and the current record concurrently, loads master
      * option sources, restores saved selections, and initializes dependent options
      * in graph order. Resolves applicable conditional fields only after the
-     * initial values are ready. Ignores results after component cleanup and
+     * initial values are ready. Expands reusable metadata before loading options.
+     * Ignores results after component cleanup and
      * exposes initialization failures through the existing error state rather than
      * rendering incomplete data.
      */
     async function load() {
       try {
-        const [baseConfig, record] = await Promise.all([getConfig(), getRecord()])
+        const [rawConfig, record] = await Promise.all([getConfig(), getRecord()])
         if (cancelled) return
+        const baseConfig = resolveFormMetadata(rawConfig, Object.keys(componentRegistry))
 
         const master = await loadApiFields(baseConfig.fields, {}, executeConfiguredApi, {}, new Set(baseConfig.fields.filter(field => field.dataSource && !field.dependsOn?.length).map(field => field.key)))
         const categories = (master.state.category?.options ?? []).map(option => ({ id: Number(option.value), name: option.label }))
         const loadedConfig: FormConfig = { ...baseConfig, categories }
         const initialValues = buildInitialValues(loadedConfig, record)
-        const loaded = await loadApiFields(loadedConfig.fields, initialValues, executeConfiguredApi, master.state, new Set(loadedConfig.fields.filter(field => field.dataSource && field.dependsOn?.length).map(field => field.key)))
+        // Normalize master selections before loading any dependent options.
         for (const field of loadedConfig.fields) {
           if (!field.dataSource || field.dependsOn?.length) continue
           const state = master.state[field.key]
-          const value = loaded.values[field.key] ?? ''
-          loaded.values[field.key] = state?.options.some(option => option.value === value) ? value : ''
+          const value = initialValues[field.key] ?? ''
+          initialValues[field.key] = state?.options.some(option => option.value === value) ? value : ''
         }
+        const loaded = await loadApiFields(loadedConfig.fields, initialValues, executeConfiguredApi, master.state, new Set(loadedConfig.fields.filter(field => field.dataSource && field.dependsOn?.length).map(field => field.key)))
         const initialFields = !isStatic
           ? await resolveVisibleFields(loadedConfig, loaded.values)
           : []
@@ -257,8 +263,8 @@ function App() {
    * submitting the existing save payload. Focuses the first invalid control and
    * stops invalid requests. Preserves structured server validation messages, maps
    * them to visible fields, and clears validation state after successful
-   * persistence while retaining the existing loading guards and success
-   * notification.
+   * persistence while restoring server-returned component values and maintaining
+   * existing loading guards. Keeps saved component instances independent.
    */
   async function handleSubmit() {
     if (!config || savingRef.current || conditionalLoadingRef.current || Object.values(optionsRef.current).some(field => field.loading)) return
@@ -274,7 +280,7 @@ function App() {
     setSaveAttempted(true)
     setServerErrors({})
     setNotice(null)
-    const result = validateForm(getValidationFields(config, visibleDynamicFields, isStatic), valuesRef.current)
+    const result = validateForm(getValidationFields(config, visibleDynamicFields, isStatic, valuesRef.current), valuesRef.current)
     if (!result.isValid) {
       setFocusField(result.firstInvalidField)
       return
@@ -296,7 +302,7 @@ function App() {
       if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
         const field = e.problem.field ?? (e.problem.code === 'INVALID_STUDENT_STATUS' ? 'studentStatus' : e.problem.code === 'CATEGORY_NOT_FOUND' ? 'category' : e.problem.code === 'DEPENDENT_OPTION_PARENT_MISMATCH' ? 'categoryDependentOptionId' : undefined)
         const problemErrors = e.problem.errors ?? (field ? { [field]: [e.message] } : {})
-        const mapped = mapServerErrors(getValidationFields(config, visibleDynamicFields, isStatic), problemErrors)
+        const mapped = mapServerErrors(getValidationFields(config, visibleDynamicFields, isStatic, valuesRef.current), problemErrors)
         setServerErrors(mapped.errors)
         const first = validationFields.find(field => mapped.errors[field.key])?.key
         if (first) setFocusField(first)

@@ -11,8 +11,15 @@ namespace DynamicForm.Api.Controllers;
 
 [ApiController]
 [Route("api/record")]
-public sealed class RecordController(AppDbContext db, ILogger<RecordController> logger) : ControllerBase
+public sealed class RecordController(AppDbContext db, ILogger<RecordController> logger, IWebHostEnvironment environment) : ControllerBase
 {
+    /// <summary>
+    /// Retrieves the current tenant's form record together with its persisted dynamic
+    /// fields and reusable component instances. Loads both dependent collections before
+    /// mapping the response, keeping all values isolated by the owning tenant. Returns
+    /// the existing structured not-found response when no record exists and leaves
+    /// configuration-driven rendering decisions to the client.
+    /// </summary>
     [HttpGet]
     [HttpGet("/api/form-record")]
     [HttpGet("/api/v1/form-records/current")]
@@ -23,6 +30,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         var tenantId = HttpContext.GetTenantId();
         var record = await db.FormRecords
             .Include(r => r.DynamicFieldValues)
+            .Include(r => r.ComponentValues)
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.TenantId == tenantId, cancellationToken);
 
@@ -37,9 +45,9 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
     /// <summary>
     /// Validates and saves the current tenant's form record using the submitted base
     /// values and applicable dynamic definitions. Rejects invalid category selections,
-    /// conditional rule conflicts and missing mandatory values, including unchecked
-    /// required checkboxes. Preserves hidden dynamic values in static mode and returns
-    /// structured validation problems or the saved record.
+    /// conditional rule conflicts and missing mandatory values, including reusable
+    /// component fields. Preserves hidden dynamic values and omitted components.
+    /// Persists all validated values atomically and returns structured problems or the saved record.
     /// </summary>
     [HttpPut]
     [HttpPut("/api/v1/form-records/current")]
@@ -91,6 +99,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
 
         var record = await db.FormRecords
             .Include(r => r.DynamicFieldValues)
+            .Include(r => r.ComponentValues)
             .FirstOrDefaultAsync(r => r.TenantId == tenantId, cancellationToken);
 
         var isNewRecord = record is null;
@@ -202,7 +211,30 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             }
         }
 
+        if (dto.Components is not null)
+        {
+            var path = Path.Combine(environment.ContentRootPath, "Config", "form-config.json");
+            await using var stream = System.IO.File.OpenRead(path);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var componentErrors = await ComponentPersistence.ValidateAsync(
+                document.RootElement, dto.Components, db, tenantId, cancellationToken);
+            if (componentErrors.Count > 0)
+            {
+                var validation = new ValidationProblemDetails(componentErrors)
+                {
+                    Type = "https://example.invalid/problems/validation",
+                    Title = "Component validation failed",
+                    Status = StatusCodes.Status422UnprocessableEntity,
+                    Detail = "Please correct the component values before saving.",
+                    Instance = HttpContext.Request.Path
+                };
+                validation.Extensions["code"] = "VALIDATION_FAILED";
+                return UnprocessableEntity(validation);
+            }
+        }
+
         dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
+        ComponentPersistence.Apply(record, dto.Components, db);
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation(
             "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",
