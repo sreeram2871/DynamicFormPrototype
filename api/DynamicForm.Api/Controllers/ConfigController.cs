@@ -19,7 +19,7 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
     /// Retrieves base form metadata, reusable component definitions and tenant-specific
     /// dynamic field definitions through the existing configuration endpoint.
     /// Supplies an empty component definition object for older configuration files
-    /// and rejects malformed component collections explicitly. Preserves the original
+    /// and rejects malformed component collections and grid metadata explicitly. Preserves the original
     /// controlling fields and response structure while exposing additive component metadata.
     /// </summary>
     [HttpGet]
@@ -32,6 +32,10 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
         var tenantId = HttpContext.GetTenantId();
         using var document = await ReadFormConfigurationAsync(cancellationToken);
         var root = document.RootElement;
+        var gridError = GridMetadataValidator.Validate(root);
+        if (gridError is not null)
+            return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                title: "Invalid form configuration", detail: gridError);
         var fields = root.GetProperty("fields").Clone();
         var controllingFields = ReadControllingFields(root);
         var components = root.TryGetProperty("componentDefinitions", out var componentDefinitions)

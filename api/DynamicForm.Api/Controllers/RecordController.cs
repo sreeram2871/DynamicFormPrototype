@@ -46,7 +46,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
     /// Validates and saves the current tenant's form record using the submitted base
     /// values and applicable dynamic definitions. Rejects invalid category selections,
     /// conditional rule conflicts and missing mandatory values, including reusable
-    /// component and grid fields. Preserves hidden values and omitted optional collections.
+    /// component and grid fields. Rejects invalid grid metadata and preserves hidden values and omitted optional collections.
     /// Persists validated changes atomically and returns structured problems or the saved record.
     /// </summary>
     [HttpPut]
@@ -216,6 +216,10 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             var path = Path.Combine(environment.ContentRootPath, "Config", "form-config.json");
             await using var stream = System.IO.File.OpenRead(path);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+            var configurationError = GridMetadataValidator.Validate(document.RootElement);
+            if (configurationError is not null)
+                return Problem(statusCode: StatusCodes.Status500InternalServerError,
+                    title: "Invalid form configuration", detail: configurationError);
             var componentErrors = await ComponentPersistence.ValidateAsync(
                 document.RootElement, dto.Components, db, tenantId, cancellationToken, record);
             var gridErrors = await GridPersistence.ValidateAsync(document.RootElement, dto.Grids,
