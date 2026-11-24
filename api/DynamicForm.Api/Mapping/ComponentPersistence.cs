@@ -17,7 +17,7 @@ internal static class ComponentPersistence
 
     public static async Task<Dictionary<string, string[]>> ValidateAsync(
         JsonElement root, List<ComponentValueDto>? submitted, AppDbContext db,
-        int tenantId, CancellationToken cancellationToken)
+        int tenantId, CancellationToken cancellationToken, FormRecord record)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
         if (submitted is null) return errors;
@@ -38,44 +38,66 @@ internal static class ComponentPersistence
                 continue;
             }
 
-            var fields = root.GetProperty("componentDefinitions").GetProperty(component.ComponentKey)
-                .GetProperty("fields").EnumerateArray()
-                .ToDictionary(field => field.GetProperty("key").GetString()!, StringComparer.Ordinal);
-            foreach (var key in component.Values.Keys)
-                if (!fields.ContainsKey(key))
-                    errors[component.InstanceKey + "." + key] = ["Unknown component field."];
-
-            var active = instance.GetProperty("required").GetBoolean() ||
-                component.Values.Values.Any(value => !string.IsNullOrWhiteSpace(value));
-
-            foreach (var (key, field) in fields)
+            if (record.ComponentValues.Any(value =>
+                string.Equals(value.InstanceKey, component.InstanceKey, StringComparison.OrdinalIgnoreCase) &&
+                (value.GridKey is not null || value.InstanceKey != component.InstanceKey)))
             {
-                component.Values.TryGetValue(key, out var value);
-                var scoped = component.InstanceKey + "." + key;
-                if (string.IsNullOrWhiteSpace(value))
-                {
-                    if (active && field.GetProperty("required").GetBoolean())
-                        errors[scoped] = [field.GetProperty("label").GetString() + " is required."];
-                    continue;
-                }
-                if (value.Length > 4000)
-                    errors[scoped] = ["Value exceeds 4000 characters."];
-                else if (field.TryGetProperty("dataSource", out var source))
-                {
-                    var error = await ComponentApiOptions.ValidateAsync(
-                        db, tenantId, field, source, component.Values, value, cancellationToken);
-                    if (error is not null)
-                        errors[scoped] = [error];
-                }
-                else if (field.TryGetProperty("options", out var options) &&
-                    !options.EnumerateArray().Any(option => option.GetString() == value))
-                    errors[scoped] = ["Value is not a configured option."];
+                errors[component.InstanceKey] = ["Component identifier is already owned by another instance."];
+                continue;
             }
+
+            await ValidateValuesAsync(root, component.ComponentKey, component.InstanceKey,
+                component.Values, instance.GetProperty("required").GetBoolean(), errors, db, tenantId, cancellationToken);
         }
         foreach (var (key, instance) in instances)
             if (instance.GetProperty("required").GetBoolean() && !seen.Contains(key))
                 errors[key] = ["Required component was not submitted."];
         return errors;
+    }
+
+    /// <summary>
+    /// Validates a reusable definition's child values for either a standalone instance
+    /// or a grid row. Uses the supplied error prefix to identify the owning record,
+    /// checks unknown keys, required values, length and configured options, and delegates
+    /// supported API option checks to the tenant-aware validator. Does not modify storage.
+    /// </summary>
+    internal static async Task ValidateValuesAsync(JsonElement root, string componentKey, string prefix,
+        Dictionary<string, string?> values, bool required, Dictionary<string, string[]> errors,
+        AppDbContext db, int tenantId, CancellationToken cancellationToken)
+    {
+        var fields = root.GetProperty("componentDefinitions").GetProperty(componentKey)
+            .GetProperty("fields").EnumerateArray()
+            .ToDictionary(field => field.GetProperty("key").GetString()!, StringComparer.Ordinal);
+        foreach (var key in values.Keys)
+            if (!fields.ContainsKey(key))
+                errors[prefix + "." + key] = ["Unknown component field."];
+
+        var active = required ||
+            values.Values.Any(value => !string.IsNullOrWhiteSpace(value));
+
+        foreach (var (key, field) in fields)
+        {
+            values.TryGetValue(key, out var value);
+            var scoped = prefix + "." + key;
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                if (active && field.GetProperty("required").GetBoolean())
+                    errors[scoped] = [field.GetProperty("label").GetString() + " is required."];
+                continue;
+            }
+            if (value.Length > 4000)
+                errors[scoped] = ["Value exceeds 4000 characters."];
+            else if (field.TryGetProperty("dataSource", out var source))
+            {
+                var error = await ComponentApiOptions.ValidateAsync(
+                    db, tenantId, field, source, values, value, cancellationToken);
+                if (error is not null)
+                    errors[scoped] = [error];
+            }
+            else if (field.TryGetProperty("options", out var options) &&
+                !options.EnumerateArray().Any(option => option.GetString() == value))
+                errors[scoped] = ["Value is not a configured option."];
+        }
     }
 
     /// <summary>
@@ -90,7 +112,7 @@ internal static class ComponentPersistence
     {
         foreach (var component in submitted ?? [])
         {
-            var existing = record.ComponentValues.FirstOrDefault(value => value.InstanceKey == component.InstanceKey);
+            var existing = record.ComponentValues.FirstOrDefault(value => value.GridKey is null && value.InstanceKey == component.InstanceKey);
             if (component.Values.Values.All(string.IsNullOrWhiteSpace))
             {
                 if (existing is not null)
@@ -111,12 +133,25 @@ internal static class ComponentPersistence
                 };
                 record.ComponentValues.Add(existing);
             }
-            var values = existing.ComponentKey == component.ComponentKey
-                ? JsonSerializer.Deserialize<Dictionary<string, string?>>(existing.ValuesJson) ?? new()
-                : new Dictionary<string, string?>();
-            existing.ComponentKey = component.ComponentKey;
-            foreach (var (key, value) in component.Values) values[key] = value;
-            existing.ValuesJson = JsonSerializer.Serialize(values);
+            MergeValues(existing, component.ComponentKey, component.Values);
         }
+    }
+
+    /// <summary>
+    /// Merges submitted child values into the existing JSON object shared by standalone
+    /// components and grid rows. Retains previously stored keys that are not included
+    /// in the current configuration or submission, while replacing explicitly submitted
+    /// values. Starts a fresh object when the definition changes, preventing values
+    /// from an unrelated component definition from leaking into the new one.
+    /// </summary>
+    internal static void MergeValues(FormComponentValue existing, string componentKey,
+        Dictionary<string, string?> submitted)
+    {
+        var values = existing.ComponentKey == componentKey
+            ? JsonSerializer.Deserialize<Dictionary<string, string?>>(existing.ValuesJson) ?? new()
+            : new Dictionary<string, string?>();
+        existing.ComponentKey = componentKey;
+        foreach (var (key, value) in submitted) values[key] = value;
+        existing.ValuesJson = JsonSerializer.Serialize(values);
     }
 }

@@ -9,9 +9,9 @@ internal static class FormRecordMapping
     /// <summary>
     /// Maps a tenant-owned form record to the existing response contract, including
     /// base values, configured dynamic field values and independently stored reusable
-    /// component instances. Deserializes each component object into its original child
-    /// keys so the frontend can restore scoped values. Keeps the stored component
-    /// representation independent of any particular renderer or address definition.
+    /// component instances. Separates standalone values from ordered grid collections
+    /// and deserializes each JSON object into its original child keys. Preserves the
+    /// existing base and dynamic field response contract independently of rendering.
     /// </summary>
     public static FormRecordDto ToDto(this FormRecord record, IReadOnlyList<DynamicFieldDefinition> definitions) => new(
         record.Name,
@@ -27,10 +27,11 @@ internal static class FormRecordMapping
                 record.DynamicFieldValues.FirstOrDefault(v => v.DynamicFieldDefinitionId == definition.Id)?.Value,
                 definition.Format))
             .ToList(),
-        record.ComponentValues.Select(value => new ComponentValueDto(
+        record.ComponentValues.Where(value => value.GridKey is null).Select(value => new ComponentValueDto(
             value.ComponentKey, value.InstanceKey,
             JsonSerializer.Deserialize<Dictionary<string, string?>>(value.ValuesJson) ?? new()))
-            .ToList());
+            .ToList(),
+        GridPersistence.ToDtos(record));
 
     // Only applicable fields are updated. Hidden values remain in storage so they can be
     // restored if the user later selects a parent value that makes them visible again.

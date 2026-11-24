@@ -75,24 +75,53 @@
       ]
     },
     {
-      "key": "primaryAddress",
-      "label": "Primary Address",
-      "type": "component",
+      "key": "addresses",
+      "label": "Address Details",
+      "type": "grid",
       "componentKey": "address",
-      "required": true
-    },
-    {
-      "key": "shippingAddress",
-      "label": "Shipping Address",
-      "type": "component",
-      "componentKey": "address",
-      "required": false
+      "required": true,
+      "columns": [
+        {
+          "key": "addressType",
+          "label": "Type"
+        },
+        {
+          "key": "addressLine1",
+          "label": "Address"
+        },
+        {
+          "key": "city",
+          "label": "City"
+        },
+        {
+          "key": "country",
+          "label": "Country"
+        },
+        {
+          "key": "postalCode",
+          "label": "Postal Code"
+        }
+      ]
     }
   ],
   "componentDefinitions": {
     "address": {
       "type": "address",
       "fields": [
+        {
+          "key": "addressType",
+          "label": "Address Type",
+          "type": "list",
+          "required": true,
+          "default": "",
+          "options": [
+            "Primary",
+            "Shipping",
+            "Billing",
+            "Office",
+            "Other"
+          ]
+        },
         {
           "key": "addressLine1",
           "label": "Address Line 1",

@@ -12,4 +12,5 @@ public sealed record SaveRecordDto(
     int? CategoryId = null,
     int? CategoryDependentOptionId = null,
     string StudentStatus = "Yes",
-    List<ComponentValueDto>? Components = null);
+    List<ComponentValueDto>? Components = null,
+    List<GridValueDto>? Grids = null);
