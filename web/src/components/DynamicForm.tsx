@@ -1,7 +1,6 @@
 import { DynamicField } from './DynamicField'
-import { ListField } from './ListField'
-import { OptionsField } from './OptionsField'
-import { TextField } from './TextField'
+import { FieldRenderer } from './FieldRenderer'
+import { ComponentRenderer } from './ComponentRenderer'
 import { ValidationAlert } from './ValidationAlert'
 import type { FieldErrors } from '../types/validation'
 import type { FormConfig, DynamicFieldConfig } from '../types/formConfig'
@@ -23,11 +22,12 @@ interface DynamicFormProps {
 }
 
 /**
- * Renders configured base fields and currently applicable conditional fields
- * while keeping each field's API option state separate from validation errors.
- * Displays the shared validation summary above the form and supplies each
- * reusable control with its own error message. Delegates changes and save
- * requests to the application and preserves static mode behaviour.
+ * Renders the base primitive fields, applicable SQL conditional fields and
+ * reusable composite instances using their shared rendering contracts.
+ * Supplies the current values, validation errors and option states to each
+ * renderer, keeping component data local to the host form. Preserves save
+ * guards, mode behaviour and clearly identifies component values that are not
+ * persisted.
  */
 export function DynamicForm({
   config,
@@ -51,38 +51,10 @@ export function DynamicForm({
       }}
     >
       <ValidationAlert errors={fieldErrors} />
-      {config.fields.map((field) => {
-        const value = values[field.key] ?? ''
-
-        if (field.type === 'text') {
-          return <TextField key={field.key} field={field} value={value} onChange={onChange} validationError={fieldErrors[field.key]} />
-        }
-
-        if (field.type === 'list') {
-          const state = optionsState[field.key]
-          const options = field.dataSource ? state?.options ?? [] : undefined
-
-          return (
-            <ListField
-              key={field.key}
-              field={field}
-              value={value}
-              onChange={onChange}
-              validationError={fieldErrors[field.key]}
-              options={options}
-              disabled={saving || state?.disabled}
-              loading={state?.loading}
-              error={state?.error}
-            />
-          )
-        }
-
-        if (field.type === 'options') {
-          return <OptionsField key={field.key} field={field} value={value} onChange={onChange} validationError={fieldErrors[field.key]} />
-        }
-
-        return null
-      })}
+      {(config.items ?? config.fields).filter(item => item.type !== 'component').map(item => (
+        <FieldRenderer key={item.key} field={item} values={values} optionsState={optionsState}
+          fieldErrors={fieldErrors} saving={saving} onChange={onChange} />
+      ))}
 
       {!isStatic && (
         <section aria-label="Conditional fields">
@@ -98,6 +70,17 @@ export function DynamicForm({
               validationError={fieldErrors[field.label]}
               onChange={onChange}
             />
+          ))}
+        </section>
+      )}
+
+      {!!config.components?.length && (
+        <section aria-label="Address information">
+          <h2>Address Information</h2>
+          <p className="muted">Component details are local only and will not be saved to the database. Reloading clears them.</p>
+          {config.components.map(component => (
+            <ComponentRenderer key={component.instance.key} component={component} values={values}
+              optionsState={optionsState} fieldErrors={fieldErrors} saving={saving} onChange={onChange} />
           ))}
         </section>
       )}

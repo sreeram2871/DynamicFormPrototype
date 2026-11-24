@@ -44,8 +44,19 @@ export interface DynamicFieldConfig {
   displayOrder: number
 }
 
+import type { ComponentDefinition, FormItem, ResolvedComponent } from './componentConfig'
+
+export interface RawFormConfig {
+  fields: FormItem[]
+  componentDefinitions?: Record<string, ComponentDefinition>
+  dynamicFields: DynamicFieldConfig[]
+  controllingFields: string[]
+}
+
 export interface FormConfig {
   fields: FormField[]
+  items?: FormItem[]
+  components?: ResolvedComponent[]
   dynamicFields: DynamicFieldConfig[]
   controllingFields: string[]
   categories: CategoryOption[]
