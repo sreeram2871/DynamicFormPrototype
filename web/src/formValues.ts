@@ -1,6 +1,14 @@
 import type { FormConfig, DynamicFieldConfig } from './types/formConfig'
 import type { FormRecord, FormValues, SaveRecordPayload } from './types/formRecord'
 
+/**
+ * Builds the initial form state from saved record values and configured
+ * defaults. Preserves the existing category name-to-identifier compatibility
+ * mapping and initializes additional configured fields without requiring
+ * explicit assignments for each key. Dynamic field values are restored
+ * independently so hidden values remain available without changing the existing
+ * backend record persistence contract.
+ */
 export function buildInitialValues(config: FormConfig, record: FormRecord | null): FormValues {
   const nameField = config.fields.find((field) => field.key === 'name')
   const categoryField = config.fields.find((field) => field.key === 'category')
@@ -20,6 +28,10 @@ export function buildInitialValues(config: FormConfig, record: FormRecord | null
     categoryDependentOptionId: record?.categoryDependentOptionId?.toString() ?? '',
     priority: record?.priority ?? priorityField?.default ?? '',
     studentStatus: record?.studentStatus ?? studentStatusField?.default ?? 'Yes',
+  }
+
+  for (const field of config.fields) {
+    if (!(field.key in values)) values[field.key] = field.default ?? ''
   }
 
   for (const field of config.dynamicFields) {

@@ -1,6 +1,6 @@
 import type {
-  CategoryOption,
-  DependentOption,
+  ApiConfiguration,
+  FieldOption,
   DynamicFieldConfig,
   FormConfig,
   PagedResponse,
@@ -57,42 +57,60 @@ export async function getDependentFields(
   return fields
 }
 
-export async function getCategories(): Promise<CategoryOption[]> {
-  const categories: CategoryOption[] = []
-  let page = 1
-  let total = 0
-
-  do {
-    const query = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) })
-    const result = await requestJson<PagedResponse<CategoryOption>>(
-      `/api/v1/categories?${query.toString()}`,
-      'Loading categories failed.',
-    )
-    categories.push(...result.items)
-    total = result.total
-    page += 1
-  } while (categories.length < total)
-
-  return categories
-}
-
-export async function getDependentOptions(parentCategoryId: number): Promise<DependentOption[]> {
-  const options: DependentOption[] = []
-  let page = 1
-  let total = 0
-
-  do {
-    const query = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE) })
-    const result = await requestJson<PagedResponse<DependentOption>>(
-      `/api/v1/categories/${parentCategoryId}/dependent-options?${query.toString()}`,
-      'Loading dependent dropdown options failed.',
-    )
-    options.push(...result.items)
-    total = result.total
-    page += 1
-  } while (options.length < total)
-
-  return options
+/**
+ * Executes an approved read-only local API described by field metadata. Resolves
+ * path and query bindings from current form values, fetches bounded pages
+ * through the shared tenant-aware HTTP client, and maps response properties into
+ * normalized options. Rejects missing parameters, unsupported endpoints,
+ * malformed results and inconsistent pagination rather than silently returning
+ * invalid selections.
+ */
+export async function executeConfiguredApi(
+  config: ApiConfiguration,
+  values: Record<string, string>,
+): Promise<FieldOption[]> {
+  const resolve = (binding: string) => binding.startsWith('$') ? values[binding.slice(1)] : binding
+  let path = config.url
+  for (const [key, binding] of Object.entries(config.pathParameters ?? {})) {
+    const value = resolve(binding)
+    if (!value) throw new Error('Missing API path parameter: ' + key)
+    path = path.replace('{' + key + '}', encodeURIComponent(value))
+  }
+  // Only known local lookup routes may receive tenant headers.
+  if (config.method !== 'GET' || !/^\/api\/v1\/categories(?:\/[1-9]\d*\/dependent-options)?$/.test(path)) {
+    throw new Error('Unsupported configured API endpoint.')
+  }
+  const query = new URLSearchParams()
+  for (const [key, binding] of Object.entries(config.queryParameters ?? {})) {
+    if (['page', 'limit', 'tenantId'].includes(key)) throw new Error('Reserved API parameter: ' + key)
+    const value = resolve(binding)
+    if (!value) throw new Error('Missing API query parameter: ' + key)
+    query.set(key, value)
+  }
+  const options: FieldOption[] = []
+  const seen = new Set<string>()
+  for (let page = 1; page <= 1000; page++) {
+    query.set('page', String(page))
+    query.set('limit', String(PAGE_SIZE))
+    const result = await requestJson<Record<string, unknown>>(path + '?' + query, 'Loading configured options failed.')
+    const items = result[config.responseMapping.items]
+    const total = result.total
+    if (!Array.isArray(items) || typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) {
+      throw new Error('Invalid configured API response.')
+    }
+    for (const item of items) {
+      const value: unknown = item?.[config.responseMapping.value]
+      const label: unknown = item?.[config.responseMapping.label]
+      if ((typeof value !== 'string' && typeof value !== 'number') || typeof label !== 'string' || !String(value) || seen.has(String(value))) {
+        throw new Error('Invalid or duplicate configured option.')
+      }
+      seen.add(String(value))
+      options.push({ value: String(value), label })
+    }
+    if (options.length >= total) return options
+    if (!items.length) throw new Error('Incomplete configured API response.')
+  }
+  throw new Error('Configured API pagination limit exceeded.')
 }
 
 export async function getRecord(): Promise<FormRecord | null> {

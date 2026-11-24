@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { getCategories, getConfig, getDependentFields, getDependentOptions, getRecord, saveRecord } from './api/formApi'
+import { getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
 import { buildInitialValues, toSavePayload } from './formValues'
-import type { DependentOption, DynamicFieldConfig, FormConfig } from './types/formConfig'
+import type { DynamicFieldConfig, FormConfig } from './types/formConfig'
 import type { FormValues } from './types/formRecord'
+
+import { affectedApiFields, loadApiFields } from './dynamicOptions'
+import type { OptionsState } from './dynamicOptions'
 
 const isStatic = new URLSearchParams(window.location.search).get('static') !== 'false'
 
@@ -55,11 +58,19 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
   )
 }
 
+/**
+ * Coordinates form initialization, tenant-scoped record retrieval,
+ * metadata-driven options and conditional field visibility. Maintains the
+ * current values and request state, delegates dependency ordering and option
+ * retrieval to shared helpers, and preserves the existing record save workflow.
+ * Renders the form and notices while preventing saves during outstanding
+ * requests or invalid option loading.
+ */
 function App() {
   const [config, setConfig] = useState<FormConfig | null>(null)
   const [values, setValues] = useState<FormValues>({})
   const [visibleDynamicFields, setVisibleDynamicFields] = useState<DynamicFieldConfig[]>([])
-  const [dependentOptions, setDependentOptions] = useState<DependentOption[]>([])
+  const [optionsState, setOptionsState] = useState<OptionsState>({})
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [loadingDependencies, setLoadingDependencies] = useState(false)
@@ -90,74 +101,27 @@ function App() {
     }
   }
 
-  async function refreshDependentOptions(categoryIdValue: string, selectedOptionId = '') {
-    const requestId = ++categoryOptionsRequestRef.current
-    const categoryId = Number(categoryIdValue)
-
-    setDependentOptions([])
-    if (!categoryIdValue || !Number.isInteger(categoryId) || categoryId <= 0) {
-      setLoadingDependentOptions(false)
-      return
-    }
-
-    setLoadingDependentOptions(true)
-    try {
-      const options = await getDependentOptions(categoryId)
-      if (requestId !== categoryOptionsRequestRef.current) return
-
-      setDependentOptions(options)
-      if (
-        selectedOptionId &&
-        !options.some((option) => option.id === Number(selectedOptionId))
-      ) {
-        setValues((current) => ({ ...current, categoryDependentOptionId: '' }))
-      }
-    } catch (e) {
-      if (requestId === categoryOptionsRequestRef.current) {
-        setDependentOptions([])
-        setNotice({
-          kind: 'error',
-          text: e instanceof Error ? e.message : 'Loading dependent dropdown options failed.',
-        })
-      }
-    } finally {
-      if (requestId === categoryOptionsRequestRef.current) setLoadingDependentOptions(false)
-    }
-  }
-
   useEffect(() => {
     let cancelled = false
 
     async function load() {
       try {
-        const [baseConfig, record, categories] = await Promise.all([
-          getConfig(),
-          getRecord(),
-          getCategories(),
-        ])
+        const [baseConfig, record] = await Promise.all([getConfig(), getRecord()])
         if (cancelled) return
 
+        const master = await loadApiFields(baseConfig.fields, {}, {}, new Set(baseConfig.fields.filter(field => field.dataSource && !field.dependsOn?.length).map(field => field.key)))
+        const categories = (master.state.category?.options ?? []).map(option => ({ id: Number(option.value), name: option.label }))
         const loadedConfig: FormConfig = { ...baseConfig, categories }
         const initialValues = buildInitialValues(loadedConfig, record)
-
-        const initialOptions = initialValues.category
-          ? await getDependentOptions(Number(initialValues.category))
-          : []
-        if (
-          initialValues.categoryDependentOptionId &&
-          !initialOptions.some((option) => option.id === Number(initialValues.categoryDependentOptionId))
-        ) {
-          initialValues.categoryDependentOptionId = ''
-        }
-
+        const loaded = await loadApiFields(loadedConfig.fields, initialValues, master.state, new Set(loadedConfig.fields.filter(field => field.dataSource && field.dependsOn?.length).map(field => field.key)))
         const initialFields = !isStatic
-          ? await resolveVisibleFields(loadedConfig, initialValues)
+          ? await resolveVisibleFields(loadedConfig, loaded.values)
           : []
 
         if (cancelled) return
         setConfig(loadedConfig)
-        setValues(initialValues)
-        setDependentOptions(initialOptions)
+        setValues(loaded.values)
+        setOptionsState(loaded.state)
         setVisibleDynamicFields(initialFields)
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : 'Something went wrong.')
@@ -172,31 +136,59 @@ function App() {
     }
   }, [])
 
-  function handleChange(key: string, value: string) {
-    if (savingRef.current) return
-
+/**
+ * Applies a changed form value and discovers affected API-backed descendants
+ * using metadata rather than category-specific conditions. Clears their
+ * selections immediately, prevents concurrent edits during refresh, and accepts
+ * only the latest response. Recalculates conditional visibility using the
+ * resulting values while retaining the existing save contract and error
+ * notification behaviour.
+ */
+  async function handleChange(key: string, value: string) {
+    if (savingRef.current || !config || loadingDependentOptions) return
     setNotice(null)
     const nextValues = { ...values, [key]: value }
-
-    if (key === 'category') {
-      // Reset the child immediately, before starting the network request for its new options.
-      nextValues.categoryDependentOptionId = ''
-      setDependentOptions([])
-      void refreshDependentOptions(value)
+    const affected = affectedApiFields(config.fields, key)
+    if (affected.length) {
+      const requestId = ++categoryOptionsRequestRef.current
+      const pending = { ...optionsState }
+      for (const field of affected) {
+        nextValues[field.key] = ''
+        pending[field.key] = { options: [], loading: true, disabled: true }
+      }
+      setValues(nextValues)
+      setOptionsState(pending)
+      setLoadingDependentOptions(true)
+      try {
+        const loaded = await loadApiFields(config.fields, nextValues, pending, new Set(affected.map(field => field.key)))
+        if (requestId !== categoryOptionsRequestRef.current) return
+        setValues(loaded.values)
+        setOptionsState(loaded.state)
+        if (!isStatic) await refreshVisibleFields(config, loaded.values)
+      } finally {
+        if (requestId === categoryOptionsRequestRef.current) setLoadingDependentOptions(false)
+      }
+      return
     }
-
     setValues(nextValues)
-
-    if (
-      !isStatic &&
-      config?.controllingFields?.some((field) => field.toLowerCase() === key.toLowerCase())
-    ) {
+    if (!isStatic && config.controllingFields?.some(field => field.toLowerCase() === key.toLowerCase())) {
       void refreshVisibleFields(config, nextValues)
     }
   }
 
+  /**
+ * Validates applicable required fields and checks for outstanding or failed
+ * option requests before submitting the record. Uses the existing payload mapper
+ * and save endpoint to preserve tenant-specific persistence and hidden values.
+ * Updates the displayed values after a successful response and reports errors
+ * without clearing user input when the request fails.
+ */
   async function handleSubmit() {
     if (!config || savingRef.current || loadingDependencies || loadingDependentOptions) return
+    if (Object.values(optionsState).some(field => field.error)) {
+      setNotice({ kind: 'error', text: 'Resolve option loading errors before saving.' })
+      return
+    }
 
     const requiredStaticFields = config.fields
       .filter((field) => field.required)
@@ -246,12 +238,12 @@ function App() {
           config={config}
           values={values}
           visibleDynamicFields={visibleDynamicFields}
-          dependentOptions={dependentOptions}
+          optionsState={optionsState}
           isStatic={isStatic}
           saving={saving}
           loadingDependencies={loadingDependencies}
           loadingDependentOptions={loadingDependentOptions}
-          onChange={handleChange}
+          onChange={(key, value) => void handleChange(key, value)}
           onSubmit={() => void handleSubmit()}
         />
       )}

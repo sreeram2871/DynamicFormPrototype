@@ -1,16 +1,16 @@
-import { DependentDropdown } from './DependentDropdown'
 import { DynamicField } from './DynamicField'
 import { ListField } from './ListField'
 import { OptionsField } from './OptionsField'
 import { TextField } from './TextField'
-import type { DependentOption, FormConfig, DynamicFieldConfig } from '../types/formConfig'
+import type { FormConfig, DynamicFieldConfig } from '../types/formConfig'
+import type { OptionsState } from '../dynamicOptions'
 import type { FormValues } from '../types/formRecord'
 
 interface DynamicFormProps {
   config: FormConfig
   values: FormValues
   visibleDynamicFields: DynamicFieldConfig[]
-  dependentOptions: DependentOption[]
+  optionsState: OptionsState
   isStatic: boolean
   saving: boolean
   loadingDependencies: boolean
@@ -19,11 +19,18 @@ interface DynamicFormProps {
   onSubmit: () => void
 }
 
+/**
+ * Renders configured base fields and applicable conditional fields using
+ * existing reusable components. Supplies each API-backed list with its own
+ * normalized options, loading state and error message rather than embedding a
+ * category-specific dropdown. Delegates value changes and saving to the parent
+ * component and preserves the original static and dynamic mode presentation.
+ */
 export function DynamicForm({
   config,
   values,
   visibleDynamicFields,
-  dependentOptions,
+  optionsState,
   isStatic,
   saving,
   loadingDependencies,
@@ -47,12 +54,8 @@ export function DynamicForm({
         }
 
         if (field.type === 'list') {
-          const options = field.optionsSource === 'categories'
-            ? config.categories.map((category) => ({
-                value: String(category.id),
-                label: category.name,
-              }))
-            : undefined
+          const state = optionsState[field.key]
+          const options = field.dataSource ? state?.options ?? [] : undefined
 
           return (
             <ListField
@@ -61,6 +64,9 @@ export function DynamicForm({
               value={value}
               onChange={onChange}
               options={options}
+              disabled={loadingDependentOptions || state?.disabled}
+              loading={state?.loading}
+              error={state?.error}
             />
           )
         }
@@ -71,14 +77,6 @@ export function DynamicForm({
 
         return null
       })}
-
-      <DependentDropdown
-        value={values.categoryDependentOptionId ?? ''}
-        options={dependentOptions}
-        disabled={!values.category}
-        loading={loadingDependentOptions}
-        onChange={(value) => onChange('categoryDependentOptionId', value)}
-      />
 
       {!isStatic && (
         <section aria-label="Conditional fields">
