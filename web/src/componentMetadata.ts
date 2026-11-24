@@ -107,11 +107,11 @@ export function resolveFormMetadata(raw: RawFormConfig, supportedTypes: readonly
     components.push({ instance: item, type: definition.type, fields: scopedFields })
     fields.push(...scopedFields)
   }
-  // Component values are local-only, so SQL conditional rules must not depend on them.
+  // Component children do not participate in SQL conditional rules in this release.
   const localKeys = new Set(components.flatMap(component => component.fields.map(field => field.key.toLowerCase())))
-  if (raw.controllingFields?.some(key => localKeys.has(key.toLowerCase()))) throw new Error('Local component fields cannot control persisted conditional rules.')
+  if (raw.controllingFields?.some(key => localKeys.has(key.toLowerCase()))) throw new Error('Component fields cannot control SQL conditional rules.')
   if (fields.some(field => !localKeys.has(field.key.toLowerCase()) && field.dependsOn?.some(key => localKeys.has(key.toLowerCase())))) {
-    throw new Error('Persisted fields cannot depend on local component values.')
+    throw new Error('Base API fields cannot depend on component values.')
   }
   orderApiFields(fields)
   return { ...raw, fields, items: raw.fields, components, categories: [] }
@@ -126,21 +126,4 @@ export function resolveFormMetadata(raw: RawFormConfig, supportedTypes: readonly
  */
 export function isComponentActive(component: ResolvedComponent, values: FormValues): boolean {
   return component.instance.required || component.fields.some(field => (values[field.key] ?? '').trim() !== '')
-}
-
-/**
- * Restores the local-only values of every configured component after the
- * existing record API returns a saved base record. Copies only known qualified
- * component keys from the previous form state, preserving server-returned base
- * values and hidden dynamic values. Does not persist component data or retain
- * fields removed from the current configuration.
- */
-export function retainComponentValues(config: FormConfig, saved: FormValues, previous: FormValues): FormValues {
-  const result = { ...saved }
-  for (const component of config.components ?? []) {
-    for (const field of component.fields) {
-      if (Object.hasOwn(previous, field.key)) result[field.key] = previous[field.key]
-    }
-  }
-  return result
 }

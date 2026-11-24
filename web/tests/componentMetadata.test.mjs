@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { resolveFormMetadata, retainComponentValues } from '../src/componentMetadata.ts'
+import { resolveFormMetadata } from '../src/componentMetadata.ts'
 import { getValidationFields, validateForm } from '../src/formValidation.ts'
 import { affectedApiFields, loadApiFields } from '../src/dynamicOptions.ts'
 import { buildInitialValues, toSavePayload } from '../src/formValues.ts'
@@ -44,16 +44,30 @@ test('mandatory and optional instances share the existing validator', () => {
   assert.equal(validateForm(getValidationFields(config, [], false, {}), {}).firstInvalidField, 'primaryAddress.city')
 })
 
-test('local values survive saved record refresh but are excluded from save payload', () => {
+test('component values serialize independently and restore from the record response', () => {
   const config = resolveFormMetadata(raw, ['address'])
   const initial = buildInitialValues(config, null)
   assert.equal(initial['primaryAddress.city'], '')
-  const previous = { ...initial, 'primaryAddress.city': 'Tirupati', 'shippingAddress.city': 'Hyderabad', name: 'Old' }
-  const retained = retainComponentValues(config, { ...initial, name: 'Saved' }, previous)
-  assert.equal(retained.name, 'Saved')
-  assert.equal(retained['primaryAddress.city'], 'Tirupati')
-  assert.equal(retained['shippingAddress.city'], 'Hyderabad')
-  assert.equal(JSON.stringify(toSavePayload(retained, [], config)).includes('Address.city'), false)
+  const edited = { ...initial, 'primaryAddress.city': 'Tirupati', 'primaryAddress.country': 'India',
+    'shippingAddress.city': 'Hyderabad', 'shippingAddress.country': 'India', name: 'Saved' }
+  const payload = toSavePayload(edited, [], config)
+  assert.deepEqual(payload.components, [
+    { componentKey: 'address', instanceKey: 'primaryAddress', values: { city: 'Tirupati', country: 'India' } },
+    { componentKey: 'address', instanceKey: 'shippingAddress', values: { city: 'Hyderabad', country: 'India' } },
+  ])
+  const restored = buildInitialValues(config, { ...payload, dynamicFields: [] })
+  assert.equal(restored.name, 'Saved')
+  assert.equal(restored['primaryAddress.city'], 'Tirupati')
+  assert.equal(restored['shippingAddress.city'], 'Hyderabad')
+})
+
+test('empty optional instance is explicitly submitted and older responses restore defaults', () => {
+  const config = resolveFormMetadata(raw, ['address'])
+  const initial = buildInitialValues(config, null)
+  const payload = toSavePayload(initial, [], config)
+  assert.deepEqual(payload.components[1].values, { city: '', country: '' })
+  const restored = buildInitialValues(config, { ...payload, components: undefined, dynamicFields: [] })
+  assert.equal(restored['shippingAddress.city'], '')
 })
 
 test('API dependencies and bindings are scoped to their own instance', async () => {

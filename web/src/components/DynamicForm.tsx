@@ -25,9 +25,9 @@ interface DynamicFormProps {
  * Renders the base primitive fields, applicable SQL conditional fields and
  * reusable composite instances using their shared rendering contracts.
  * Supplies the current values, validation errors and option states to each
- * renderer, keeping component data local to the host form. Preserves save
- * guards, mode behaviour and clearly identifies component values that are not
- * persisted.
+ * renderer, keeping component editing state in the host form. Preserves save
+ * guards and mode behaviour while allowing the shared record submission flow
+ * to persist all configured component values.
  */
 export function DynamicForm({
   config,
@@ -77,7 +77,6 @@ export function DynamicForm({
       {!!config.components?.length && (
         <section aria-label="Reusable components">
           <h2>Address Information</h2>
-          <p className="muted">Component details are local only and will not be saved to the database. Reloading clears them.</p>
           {config.components.map(component => (
             <ComponentRenderer key={component.instance.key} component={component} values={values}
               optionsState={optionsState} fieldErrors={fieldErrors} saving={saving} onChange={onChange} />

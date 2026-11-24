@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
 import { componentRegistry } from './components/componentRegistry'
-import { resolveFormMetadata, retainComponentValues } from './componentMetadata'
+import { resolveFormMetadata } from './componentMetadata'
 import { buildInitialValues, toSavePayload } from './formValues'
 import type { DynamicFieldConfig, FormConfig, FormField } from './types/formConfig'
 import type { FormValues } from './types/formRecord'
@@ -70,7 +70,7 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
  * Renders the form and notices while preventing saves during outstanding
  * requests or invalid option loading. Derives client errors from current
  * metadata after the first save attempt and retains mapped server errors.
- * Expands reusable component definitions and retains local component values.
+ * Expands reusable component definitions and restores persisted component values.
  */
 function App() {
   const [config, setConfig] = useState<FormConfig | null>(null)
@@ -263,8 +263,8 @@ function App() {
    * submitting the existing save payload. Focuses the first invalid control and
    * stops invalid requests. Preserves structured server validation messages, maps
    * them to visible fields, and clears validation state after successful
-   * persistence while retaining local-only component values and existing loading
-   * guards. Distinguishes persisted record data from unsaved component details.
+   * persistence while restoring server-returned component values and maintaining
+   * existing loading guards. Keeps saved component instances independent.
    */
   async function handleSubmit() {
     if (!config || savingRef.current || conditionalLoadingRef.current || Object.values(optionsRef.current).some(field => field.loading)) return
@@ -293,13 +293,11 @@ function App() {
     try {
       const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config)
       const saved = await saveRecord(payload, isStatic)
-      valuesRef.current = retainComponentValues(config, buildInitialValues(config, saved), valuesRef.current)
+      valuesRef.current = buildInitialValues(config, saved)
       setValues(valuesRef.current)
       setSaveAttempted(false)
       setServerErrors({})
-      setNotice({ kind: 'success', text: config.components?.length
-        ? 'Existing record saved successfully. Address/component details remain local and are not saved to the database.'
-        : 'Saved successfully.' })
+      setNotice({ kind: 'success', text: 'Saved successfully.' })
     } catch (e) {
       if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
         const field = e.problem.field ?? (e.problem.code === 'INVALID_STUDENT_STATUS' ? 'studentStatus' : e.problem.code === 'CATEGORY_NOT_FOUND' ? 'category' : e.problem.code === 'DEPENDENT_OPTION_PARENT_MISMATCH' ? 'categoryDependentOptionId' : undefined)
