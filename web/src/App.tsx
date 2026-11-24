@@ -5,8 +5,8 @@ import { componentRegistry } from './components/componentRegistry'
 import { resolveFormMetadata } from './componentMetadata'
 import { buildInitialValues, toSavePayload } from './formValues'
 import type { DynamicFieldConfig, FormConfig, FormField } from './types/formConfig'
-import { buildGridValues, removeGridRow, validateGrids } from './gridValues'
-import type { GridValues } from './types/gridRecord'
+import { buildGridValues, removeGridRow, validateGrids, saveLocalGridRow } from './gridValues'
+import type { GridValues, GridRow } from './types/gridRecord'
 import type { FormValues } from './types/formRecord'
 import { getValidationFields, validateForm, mapServerErrors } from './formValidation'
 import type { FieldErrors } from './types/validation'
@@ -286,6 +286,23 @@ function App() {
   }
 
   /**
+   * Applies a validated popup row to the latest grid state without sending a
+   * network request. Delegates identifier and collection checks to the shared
+   * immutable state utility, updates the synchronous reference and removes
+   * obsolete validation messages for the affected row. Existing main form
+   * submission remains the exclusive database persistence path.
+   */
+  function handleSaveGridRow(gridKey: string, row: GridRow, editing: boolean) {
+    if (!config || savingRef.current) throw new Error('The form is currently saving.')
+    gridValuesRef.current = saveLocalGridRow(config, gridValuesRef.current, gridKey, row, editing)
+    setGridValues(gridValuesRef.current)
+    setNotice(null)
+    const prefix = gridKey + '.' + row.rowId
+    setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) =>
+      key !== gridKey && key !== prefix && !key.startsWith(prefix + '.'))))
+  }
+
+  /**
    * Validates all applicable required fields using the shared validator before
    * submitting the existing save payload. Focuses the first invalid control and
    * stops invalid requests. Preserves structured server validation messages, maps
@@ -372,6 +389,7 @@ function App() {
           onChange={(key, value) => void handleChange(key, value)}
           gridValues={gridValues}
           onDeleteGridRow={handleDeleteGridRow}
+          onSaveGridRow={handleSaveGridRow}
           onSubmit={() => void handleSubmit()}
         />
       )}
