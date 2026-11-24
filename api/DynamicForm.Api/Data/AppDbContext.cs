@@ -13,6 +13,15 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<CategoryDependentOption> CategoryDependentOptions => Set<CategoryDependentOption>();
 
+    public DbSet<FormComponentValue> FormComponentValues => Set<FormComponentValue>();
+
+    /// <summary>
+    /// Configures the relational model for tenant-owned records, category selections,
+    /// conditional fields and reusable component instances. Uses a composite principal
+    /// key for component ownership, a unique instance index to prevent duplicate
+    /// saves and a JSON check constraint to guard serialized data. Retains existing
+    /// relationships and indexes so previous features remain compatible.
+    /// </summary>
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var category = modelBuilder.Entity<Category>();
@@ -56,6 +65,22 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .HasForeignKey(r => new { r.TenantId, r.CategoryId, r.CategoryDependentOptionId })
             .HasPrincipalKey(o => new { o.TenantId, o.ParentCategoryId, o.Id })
             .OnDelete(DeleteBehavior.Restrict);
+
+        formRecord.HasAlternateKey(r => new { r.TenantId, r.Id })
+            .HasName("AK_FormRecords_TenantId_Id");
+
+        var component = modelBuilder.Entity<FormComponentValue>();
+        component.Property(v => v.ComponentKey).HasMaxLength(100).IsRequired();
+        component.Property(v => v.InstanceKey).HasMaxLength(100).IsRequired();
+        component.Property(v => v.ValuesJson).IsRequired();
+        component.HasIndex(v => new { v.TenantId, v.FormRecordId, v.InstanceKey }).IsUnique();
+        component.HasOne<FormRecord>()
+            .WithMany(r => r.ComponentValues)
+            .HasForeignKey(v => new { v.TenantId, v.FormRecordId })
+            .HasPrincipalKey(r => new { r.TenantId, r.Id })
+            .OnDelete(DeleteBehavior.Cascade);
+        component.ToTable("FormComponentValues", table =>
+            table.HasCheckConstraint("CK_FormComponentValues_ValuesJson", "ISJSON([ValuesJson]) = 1"));
 
         var definition = modelBuilder.Entity<DynamicFieldDefinition>();
         definition.HasIndex(d => new { d.TenantId, d.Label }).IsUnique();

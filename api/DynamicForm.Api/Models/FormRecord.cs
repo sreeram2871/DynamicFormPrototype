@@ -26,4 +26,5 @@ public sealed class FormRecord
     public string Priority { get; set; } = string.Empty;
 
     public List<DynamicFieldValue> DynamicFieldValues { get; set; } = [];
+    public List<FormComponentValue> ComponentValues { get; set; } = [];
 }
