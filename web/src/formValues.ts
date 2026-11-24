@@ -1,5 +1,7 @@
 import type { FormConfig, DynamicFieldConfig } from './types/formConfig'
 import type { FormRecord, FormValues, SaveRecordPayload } from './types/formRecord'
+import type { GridValues } from './types/gridRecord'
+import { toGridPayload } from './gridValues.ts'
 
 /**
  * Builds the initial form state from saved record values and configured
@@ -57,12 +59,13 @@ export function buildInitialValues(config: FormConfig, record: FormRecord | null
  * component instances. Converts qualified child keys back to their definition
  * keys, includes empty optional instances to express explicit clearing, and
  * excludes fields not present in current metadata. Preserves the existing base
- * and conditional field serialization and category identifier conversion.
+ * and conditional field serialization and category identifier conversion. Includes configured grid collections.
  */
 export function toSavePayload(
   values: FormValues,
   visibleFields: DynamicFieldConfig[],
   config: FormConfig,
+  gridValues: GridValues = {},
 ): SaveRecordPayload {
   const categoryId = values.category ? Number(values.category) : null
   const categoryName = config.categories.find((category) => category.id === categoryId)?.name ??
@@ -84,6 +87,7 @@ export function toSavePayload(
         field.key.slice(component.instance.key.length + 1), values[field.key] ?? '',
       ])),
     })),
+    grids: toGridPayload(config, gridValues),
     dynamicFields: visibleFields.map((field) => {
       const value = values[field.label]
       return { label: field.label, value: value === '' || value === undefined ? null : value }

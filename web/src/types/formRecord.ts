@@ -1,3 +1,5 @@
+import type { GridRecord } from './gridRecord'
+
 export interface DynamicFieldValue {
   label: string
   type: string
@@ -20,6 +22,7 @@ export interface FormRecord {
   priority: string
   dynamicFields: DynamicFieldValue[]
   components?: ComponentValue[]
+  grids?: GridRecord[]
 }
 
 export interface SaveDynamicField {
@@ -36,6 +39,7 @@ export interface SaveRecordPayload {
   priority: string
   dynamicFields: SaveDynamicField[]
   components?: ComponentValue[]
+  grids?: GridRecord[]
 }
 
 export type FormValues = Record<string, string>

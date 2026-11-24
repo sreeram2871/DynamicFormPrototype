@@ -1,6 +1,8 @@
 import { DynamicField } from './DynamicField'
 import { FieldRenderer } from './FieldRenderer'
 import { ComponentRenderer } from './ComponentRenderer'
+import { DynamicGrid } from './DynamicGrid'
+import type { GridValues } from '../types/gridRecord'
 import { ValidationAlert } from './ValidationAlert'
 import type { FieldErrors } from '../types/validation'
 import type { FormConfig, DynamicFieldConfig } from '../types/formConfig'
@@ -18,6 +20,8 @@ interface DynamicFormProps {
   loadingDependencies: boolean
   loadingDependentOptions: boolean
   onChange: (key: string, value: string) => void
+  gridValues: GridValues
+  onDeleteGridRow: (gridKey: string, rowId: string) => void
   onSubmit: () => void
 }
 
@@ -27,7 +31,7 @@ interface DynamicFormProps {
  * Supplies the current values, validation errors and option states to each
  * renderer, keeping component editing state in the host form. Preserves save
  * guards and mode behaviour while allowing the shared record submission flow
- * to persist all configured component values.
+ * to persist all configured component values and render independent grid collections.
  */
 export function DynamicForm({
   config,
@@ -40,6 +44,8 @@ export function DynamicForm({
   loadingDependencies,
   loadingDependentOptions,
   onChange,
+  gridValues,
+  onDeleteGridRow,
   onSubmit,
 }: DynamicFormProps) {
   return (
@@ -51,7 +57,7 @@ export function DynamicForm({
       }}
     >
       <ValidationAlert errors={fieldErrors} />
-      {(config.items ?? config.fields).filter(item => item.type !== 'component').map(item => (
+      {(config.items ?? config.fields).filter(item => item.type !== 'component' && item.type !== 'grid').map(item => (
         <FieldRenderer key={item.key} field={item} values={values} optionsState={optionsState}
           fieldErrors={fieldErrors} saving={saving} onChange={onChange} />
       ))}
@@ -83,6 +89,9 @@ export function DynamicForm({
           ))}
         </section>
       )}
+
+      {(config.grids ?? []).map(grid => <DynamicGrid key={grid.instance.key} grid={grid}
+        rows={gridValues[grid.instance.key] ?? []} errors={fieldErrors} saving={saving} onDelete={onDeleteGridRow} />)}
 
       <button
         type="submit"

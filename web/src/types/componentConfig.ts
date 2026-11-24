@@ -16,7 +16,9 @@ export interface ComponentInstance {
   required: boolean
 }
 
-export type FormItem = FormField | ComponentInstance
+import type { GridConfig } from './gridConfig'
+
+export type FormItem = FormField | ComponentInstance | GridConfig
 
 export interface ResolvedComponent {
   instance: ComponentInstance
