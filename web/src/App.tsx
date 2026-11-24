@@ -174,13 +174,14 @@ function App() {
         const categories = (master.state.category?.options ?? []).map(option => ({ id: Number(option.value), name: option.label }))
         const loadedConfig: FormConfig = { ...baseConfig, categories }
         const initialValues = buildInitialValues(loadedConfig, record)
-        const loaded = await loadApiFields(loadedConfig.fields, initialValues, executeConfiguredApi, master.state, new Set(loadedConfig.fields.filter(field => field.dataSource && field.dependsOn?.length).map(field => field.key)))
+        // Normalize master selections before loading any dependent options.
         for (const field of loadedConfig.fields) {
           if (!field.dataSource || field.dependsOn?.length) continue
           const state = master.state[field.key]
-          const value = loaded.values[field.key] ?? ''
-          loaded.values[field.key] = state?.options.some(option => option.value === value) ? value : ''
+          const value = initialValues[field.key] ?? ''
+          initialValues[field.key] = state?.options.some(option => option.value === value) ? value : ''
         }
+        const loaded = await loadApiFields(loadedConfig.fields, initialValues, executeConfiguredApi, master.state, new Set(loadedConfig.fields.filter(field => field.dataSource && field.dependsOn?.length).map(field => field.key)))
         const initialFields = !isStatic
           ? await resolveVisibleFields(loadedConfig, loaded.values)
           : []

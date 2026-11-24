@@ -1,3 +1,5 @@
+import type { ComponentDefinition, FormItem, ResolvedComponent } from './componentConfig'
+
 // Static fields are described by form-config.json. Dynamic fields are loaded from SQL Server.
 export type FieldType = 'text' | 'list' | 'options'
 
@@ -43,8 +45,6 @@ export interface DynamicFieldConfig {
   options: string[] | null
   displayOrder: number
 }
-
-import type { ComponentDefinition, FormItem, ResolvedComponent } from './componentConfig'
 
 export interface RawFormConfig {
   fields: FormItem[]

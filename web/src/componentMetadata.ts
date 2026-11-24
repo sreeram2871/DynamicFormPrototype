@@ -1,6 +1,7 @@
 import type { FormConfig, FormField, RawFormConfig } from './types/formConfig'
 import type { FormValues } from './types/formRecord'
 import type { ResolvedComponent } from './types/componentConfig'
+import { orderApiFields } from './dynamicOptions.ts'
 
 const keyPattern = /^[A-Za-z][A-Za-z0-9_-]*$/
 const primitiveTypes = new Set(['text', 'list', 'options'])
@@ -14,7 +15,7 @@ const primitiveTypes = new Set(['text', 'list', 'options'])
  * instead of disappearing silently.
  */
 function checkField(field: FormField): void {
-  if (!field || !keyPattern.test(field.key) || !primitiveTypes.has(field.type) ||
+  if (!field || typeof field.key !== 'string' || !keyPattern.test(field.key) || !primitiveTypes.has(field.type) ||
       typeof field.label !== 'string' || !field.label.trim() ||
       typeof field.required !== 'boolean' ||
       (field.default !== null && typeof field.default !== 'string')) {
@@ -51,7 +52,7 @@ function scopeBindings(bindings: Record<string, string> | undefined, prefix: str
  * Resolves form items into a flat primitive field list and a separate
  * collection of reusable component instances. Validates identifiers against
  * other instances and SQL-defined fields, scopes child keys and dependency
- * bindings, and preserves the original layout order. Returns new metadata
+ * bindings, and checks the dependency graph before any API request. Returns new metadata
  * suitable for existing API and validation utilities without modifying shared
  * definitions.
  */
@@ -112,6 +113,7 @@ export function resolveFormMetadata(raw: RawFormConfig, supportedTypes: readonly
   if (fields.some(field => !localKeys.has(field.key.toLowerCase()) && field.dependsOn?.some(key => localKeys.has(key.toLowerCase())))) {
     throw new Error('Persisted fields cannot depend on local component values.')
   }
+  orderApiFields(fields)
   return { ...raw, fields, items: raw.fields, components, categories: [] }
 }
 

@@ -75,7 +75,7 @@ export function DynamicForm({
       )}
 
       {!!config.components?.length && (
-        <section aria-label="Address information">
+        <section aria-label="Reusable components">
           <h2>Address Information</h2>
           <p className="muted">Component details are local only and will not be saved to the database. Reloading clears them.</p>
           {config.components.map(component => (
