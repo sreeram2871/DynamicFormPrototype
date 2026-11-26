@@ -21,7 +21,7 @@
       "default": "General",
       "dataSource": {
         "method": "GET",
-        "url": "/api/v1/categories",
+        "apiCode": "GET_CATEGORIES",
         "responseMapping": {
           "items": "items",
           "value": "id",
@@ -40,7 +40,7 @@
       ],
       "dataSource": {
         "method": "GET",
-        "url": "/api/v1/categories/{parentCategoryId}/dependent-options",
+        "apiCode": "GET_DEPENDENT_OPTIONS",
         "pathParameters": {
           "parentCategoryId": "$category"
         },

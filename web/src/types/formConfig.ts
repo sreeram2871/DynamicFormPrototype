@@ -72,7 +72,9 @@ export interface FieldOption {
 
 export interface ApiConfiguration {
   method: 'GET'
-  url: string
+  apiCode?: string
+  /** Legacy metadata; only known local option routes are accepted. */
+  url?: string
   pathParameters?: Record<string, string>
   queryParameters?: Record<string, string>
   responseMapping: { items: string; value: string; label: string }

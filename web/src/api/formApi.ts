@@ -8,14 +8,14 @@ import type {
 import type { FormRecord, SaveRecordPayload } from '../types/formRecord'
 import type { ApiProblemDetails } from '../types/validation'
 
-const API_BASE_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:5196'
+const API_BASE_URL = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:5296'
 const TENANT_ID = import.meta.env.VITE_TENANT_ID ?? '2'
 const PAGE_SIZE = 100
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
   const headers = { ...(init?.headers ?? {}), 'X-Tenant-Id': TENANT_ID }
   try {
-    return await fetch(`${API_BASE_URL}${path}`, { ...init, headers })
+    return await fetch(`${API_BASE_URL}${path}`, { ...init, headers, redirect: 'error' })
   } catch {
     throw new Error('Cannot reach the server. Check that the API is running and try again.')
   }
@@ -44,7 +44,7 @@ async function requestJson<T>(path: string, message: string, init?: RequestInit)
  * primitive fields and conditional definitions.
  */
 export async function getConfig(): Promise<RawFormConfig> {
-  return requestJson<RawFormConfig>('/api/v1/form-configurations', 'Loading the form configuration failed.')
+  return requestJson<RawFormConfig>('/api/gateway/GET_FORM_CONFIG', 'Loading the form configuration failed.')
 }
 
 export async function getDependentFields(
@@ -63,7 +63,7 @@ export async function getDependentFields(
       limit: String(PAGE_SIZE),
     })
     const result = await requestJson<PagedResponse<DynamicFieldConfig>>(
-      `/api/v1/conditional-field-rules?${query.toString()}`,
+      `/api/gateway/GET_CONDITIONAL_FIELDS?${query.toString()}`,
       `Loading fields for ${parentFieldKey} failed.`,
     )
     fields.push(...result.items)
@@ -100,19 +100,22 @@ export async function executeConfiguredApi(
   if (!config.responseMapping?.items || !config.responseMapping.value || !config.responseMapping.label) {
     throw new Error('Incomplete response mapping.')
   }
-  let path = config.url
+  // Legacy metadata is restricted to the two existing known option operations.
+  const code = config.apiCode ?? (config.url === '/api/v1/categories' ? 'GET_CATEGORIES' :
+    /^\/api\/v1\/categories\/\{(?:parentCategoryId|id)\}\/dependent-options$/.test(config.url ?? '') ? 'GET_DEPENDENT_OPTIONS' : '')
+  if (config.method !== 'GET' || !['GET_CATEGORIES', 'GET_DEPENDENT_OPTIONS'].includes(code)) {
+    throw new Error('Unsupported configured API code.')
+  }
+  const path = '/api/gateway/' + code
+  const query = new URLSearchParams()
   for (const [key, binding] of Object.entries(config.pathParameters ?? {})) {
+    if (code !== 'GET_DEPENDENT_OPTIONS' || !['id', 'parentCategoryId'].includes(key)) throw new Error('Unsupported API path parameter.')
     const value = resolveBinding(binding, values)
     if (!value) throw new Error('Missing API path parameter: ' + key)
-    path = path.replaceAll('{' + key + '}', encodeURIComponent(value))
+    query.set('parentCategoryId', value)
   }
-  // Trusted server metadata may select versioned local read endpoints, never external URLs.
-  if (config.method !== 'GET' || !/^\/api\/v1\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+$/.test(path)) {
-    throw new Error('Unsupported configured API endpoint.')
-  }
-  const query = new URLSearchParams()
   for (const [key, binding] of Object.entries(config.queryParameters ?? {})) {
-    if (['page', 'limit', 'tenantid'].includes(key.toLowerCase())) throw new Error('Reserved API parameter: ' + key)
+    if (['page', 'limit', 'tenantid', 'parentcategoryid', 'id'].includes(key.toLowerCase())) throw new Error('Reserved API parameter: ' + key)
     const value = resolveBinding(binding, values)
     if (!value) throw new Error('Missing API query parameter: ' + key)
     query.set(key, value)
@@ -152,7 +155,7 @@ export async function executeConfiguredApi(
  * persistence behaviour remain unchanged.
  */
 export async function getRecord(): Promise<FormRecord | null> {
-  const response = await request('/api/v1/form-records/current')
+  const response = await request('/api/gateway/GET_FORM_RECORD')
   if (response.status === 404) return null
   if (!response.ok) throw await readApiError(response, 'Loading the record failed.')
   return (await response.json()) as FormRecord
@@ -160,7 +163,7 @@ export async function getRecord(): Promise<FormRecord | null> {
 
 export async function saveRecord(payload: SaveRecordPayload, isStatic: boolean): Promise<FormRecord> {
   return requestJson<FormRecord>(
-    `/api/v1/form-records/current?static=${isStatic}`,
+    `/api/gateway/FORM_SAVE?static=${isStatic}`,
     'Saving the form failed.',
     {
       method: 'PUT',

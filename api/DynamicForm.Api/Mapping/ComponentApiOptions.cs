@@ -24,7 +24,7 @@ internal static class ComponentApiOptions
         const string invalid = "Value is not an active configured option for the current tenant and parent.";
         if (field.GetProperty("type").GetString() != "list" ||
             !source.TryGetProperty("method", out var method) || method.GetString() != "GET" ||
-            !source.TryGetProperty("url", out var url) ||
+            (!source.TryGetProperty("apiCode", out _) && !source.TryGetProperty("url", out _)) ||
             !source.TryGetProperty("responseMapping", out var mapping) ||
             !mapping.TryGetProperty("items", out var items) || items.GetString() != "items" ||
             !mapping.TryGetProperty("value", out var valueMapping) ||
@@ -39,7 +39,13 @@ internal static class ComponentApiOptions
         if (dependencies.Any(key => !values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)))
             return "Select the required parent option before choosing this value.";
 
-        var path = url.GetString() ?? string.Empty;
+        var path = source.TryGetProperty("apiCode", out var code)
+            ? code.GetString() switch {
+                "GET_CATEGORIES" => "/api/v1/categories",
+                "GET_DEPENDENT_OPTIONS" => "/api/v1/categories/{parentCategoryId}/dependent-options",
+                _ => string.Empty
+            }
+            : source.GetProperty("url").GetString() ?? string.Empty;
         if (source.TryGetProperty("pathParameters", out var bindings))
         {
             if (bindings.ValueKind != JsonValueKind.Object)
