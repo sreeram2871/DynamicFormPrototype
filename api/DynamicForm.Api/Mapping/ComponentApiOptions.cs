@@ -40,7 +40,8 @@ internal static class ComponentApiOptions
             return "Select the required parent option before choosing this value.";
 
         var path = source.TryGetProperty("apiCode", out var code)
-            ? code.GetString() switch {
+            ? code.GetString() switch
+            {
                 "GET_CATEGORIES" => "/api/v1/categories",
                 "GET_DEPENDENT_OPTIONS" => "/api/v1/categories/{parentCategoryId}/dependent-options",
                 _ => string.Empty

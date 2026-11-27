@@ -140,8 +140,11 @@ internal static class GridPersistence
                 {
                     value = new FormComponentValue
                     {
-                        TenantId = record.TenantId, FormRecordId = record.Id,
-                        InstanceKey = row.RowId, ComponentKey = row.ComponentKey, GridKey = grid.GridKey
+                        TenantId = record.TenantId,
+                        FormRecordId = record.Id,
+                        InstanceKey = row.RowId,
+                        ComponentKey = row.ComponentKey,
+                        GridKey = grid.GridKey
                     };
                     record.ComponentValues.Add(value);
                 }
@@ -163,7 +166,8 @@ internal static class GridPersistence
             .GroupBy(value => value.GridKey!, StringComparer.Ordinal)
             .OrderBy(group => group.Key, StringComparer.Ordinal)
             .Select(group => new GridValueDto(group.Key, group
-                .OrderBy(value => value.DisplayOrder).ThenBy(value => value.InstanceKey, StringComparer.Ordinal)
+                .OrderBy(value => value.DisplayOrder)
+                .ThenBy(value => value.InstanceKey, StringComparer.Ordinal)
                 .Select(value => new GridRowDto(value.InstanceKey, value.ComponentKey,
                     JsonSerializer.Deserialize<Dictionary<string, string?>>(value.ValuesJson) ?? new()))
                 .ToList()))
