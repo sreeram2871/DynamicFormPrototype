@@ -36,6 +36,7 @@ public sealed class ConfigController(IWebHostEnvironment environment, AppDbConte
         if (gridError is not null)
             return Problem(statusCode: StatusCodes.Status500InternalServerError,
                 title: "Invalid form configuration", detail: gridError);
+
         var fields = root.GetProperty("fields").Clone();
         var controllingFields = ReadControllingFields(root);
         var components = root.TryGetProperty("componentDefinitions", out var componentDefinitions)

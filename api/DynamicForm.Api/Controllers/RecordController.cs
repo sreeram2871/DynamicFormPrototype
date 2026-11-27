@@ -106,7 +106,11 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         if (record is null)
         {
             var nextId = await db.FormRecords.MaxAsync(r => (int?)r.Id, cancellationToken) ?? 0;
-            record = new FormRecord { Id = nextId + 1, TenantId = tenantId };
+            record = new FormRecord
+            {
+                Id = nextId + 1,
+                TenantId = tenantId
+            };
             db.FormRecords.Add(record);
         }
 
@@ -224,7 +228,8 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
                 document.RootElement, dto.Components, db, tenantId, cancellationToken, record);
             var gridErrors = await GridPersistence.ValidateAsync(document.RootElement, dto.Grids,
                 record, db, tenantId, cancellationToken);
-            foreach (var (key, messages) in gridErrors) componentErrors[key] = messages;
+            foreach (var (key, messages) in gridErrors)
+                componentErrors[key] = messages;
             if (componentErrors.Count > 0)
             {
                 var validation = new ValidationProblemDetails(componentErrors)
