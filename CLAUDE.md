@@ -1,97 +1,52 @@
 # CLAUDE.md
 
 ## Overview
-Dynamic Form Prototype - simple local Web API + React app
+Local Dynamic Form Prototype: tenant-scoped React form, ASP.NET Core API Gateway and controller-based business API, backed by SQL Server. Use the [BRD](Business%20Requirements%20Document%20Dynamic%20Form%20Prototype.md), [architecture](ARCHITECTURE.md), current source and mirrored [file guides](docs/) together. Keep the prototype simple and preserve existing contracts.
 
-One tenant-scoped form page backed by SQL Server. The JSON field configuration drives static fields; SQL definitions and dependency rules drive conditional fields. Category IDs load cascading child options. Student Status and Designation control conditional visibility and mandatory status. Source of truth: the original BRD sections 1–9 plus its Enhancement Addendum (version 0.1, 20 November 2026).
+## Tech stack and architecture
+- .NET 10, ASP.NET Core controllers for business endpoints, Minimal API for gateway routing, EF Core 10 SQL Server, DataAnnotations, Problem Details and development Swagger.
+- React, TypeScript, Vite, Fetch API, React state/hooks; no external state or HTTP library.
+- Browser → API Gateway → API Master lookup → approved business API destination → EF Core/SQL Server.
+- Controllers use DbContext directly and manual mapping/persistence helpers. No repository, CQRS, MediatR, AutoMapper, new dependency or extra layer without approval.
 
-This is a prototype. Keep it simple. Do not add layers, libraries or features the BRD does not ask for.
+## Project structure
+- api/DynamicForm.Gateway: Program.cs, Data/GatewayDbContext.cs, Services/ApiRoutingService.cs and ApiProxyService.cs.
+- api/DynamicForm.Api: Controllers (Config, Categories, Record), Models, Dtos, Data/Migrations, Mapping, Middleware, Config/form-config.json, Program.cs and environment settings.
+- web/src: App.tsx orchestration, api/formApi.ts transport, types, utilities, components, hooks/useComponentDraft.ts, main.tsx and index.css.
+- database: existing seed scripts for sample rules, cascading options and API Master.
+- web/tests: six Node test files. docs mirrors tracked source/configuration files; ARCHITECTURE.md is the current system guide.
 
-## Tech Stack
-- .NET 10, ASP.NET Core Web API with Controllers (not Minimal APIs)
-- EF Core 10 with SQL Server (assumed from "SQL"; confirm before changing)
-- DataAnnotations for request validation
-- Swagger/OpenAPI for API documentation (local testing)
-- React + TypeScript (Vite), Fetch API, React state only
-- Runs locally only. No Docker, hosting or CI.
+## Core behavior
+### Modes and initialization
+Missing static query or any value other than literal false selects static mode. Static renders configured base items, reusable components and grids; dynamic adds applicable SQL-defined conditional fields. Expiry fields are no longer fixed columns or hardcoded UI fields. Load config and current record concurrently, resolve metadata via component registry, load independent API options, restore defaults/saved values, load dependent options in graph order, resolve conditional visibility in dynamic mode. One record per tenant, not fixed global ID.
 
-## Architecture
-- Single Web API project plus a single React app (no modules, no vertical slices)
-- Controllers call the EF Core DbContext directly
-- API is plain REST, JSON in and out
-- The page builds its form from the JSON config; it has no hard-coded fields
-- Manual mapping with extension methods
+### Metadata and dependencies
+Config/form-config.json contains controllingFields, fields and componentDefinitions. Current base fields: name, category (API list), categoryDependentOptionId (optional API list), priority, studentStatus and required addresses grid. Primitive metadata supports text/list/options; SQL dynamic definitions support additional renderer types. API metadata uses method GET, apiCode, optional path/query bindings and responseMapping. Legacy known option URLs remain compatible; arbitrary URLs are not supported. Category selection stores ID string in UI, name/ID in record. Reset all affected API descendants immediately and reject stale results. Conditional rules use tenant-owned active DynamicFieldDependencies and nullable RequiredOverride; no separate validation-rule table. Student No activates designation; Architect/Other require organizationType; Developer makes it optional, subject to tenant seed rules. Hidden dynamic values retained.
 
-## Project Structure
-- api/DynamicForm.Api/Controllers/ - ConfigController, RecordController
-- api/DynamicForm.Api/Models/ - FormRecord entity
-- api/DynamicForm.Api/Dtos/ - Request/response records
-- api/DynamicForm.Api/Data/ - AppDbContext, migrations
-- api/DynamicForm.Api/Config/form-config.json - Field configuration served by the API
-- api/DynamicForm.Api/Program.cs - DI composition, CORS, Swagger
-- web/src/api/ - API calls
-- web/src/components/ - DynamicForm and one component per field type
-- web/src/types/ - Config and record types
-- web/src/App.tsx - Page load logic, reads `static` from the URL
-
-## File Naming
-- Controllers/[Name]Controller.cs
-- Dtos/[Name]Dto.cs (one positional record per file or small group)
-- Models/[Entity].cs
-- Data/AppDbContext.cs
-- Mapping/[Entity]Mapping.cs (extension methods)
-- web: PascalCase.tsx for components, camelCase.ts for helpers
-
-## Core Behaviour (from the BRD)
-
-### Static vs dynamic mode
-- `?static=true` renders base fields only (no Expiry fields)
-- `?static=false` renders base fields plus Expiry date and Expiry time
-- Missing parameter means static mode
-- The original request wrote `?static=true` for both cases; we assume dynamic is `static=false`. Do not change this without asking.
-
-### Page load
-1. GET the field config
-2. GET the single record
-3. If a record exists, fill the form. If not, start blank using the config defaults
-4. Render only fields that apply to the current mode (hide fields where `dynamicOnly` is true when static)
+### Reusable components and grids
+Explicit componentRegistry maps address to AddressComponent. Standalone instances scope child fields and bindings by instance key. Grid metadata references reusable definition and columns; current addresses requires at least one row, maximum 100. Popup draft is independent, validates required children and option membership, uses stable row ID, supports Add/Edit/Cancel/Escape. View and confirmed Delete are local; only main form save writes to database. Preserve row order, identifiers, historical JSON keys and independent ownership. Required address children: addressType, addressLine1, country, state, city, postalCode; addressLine2 optional.
 
 ### Save
-1. PUT the form values to the API (pass the same `static` value)
-2. API creates the record if none exists, otherwise updates it
-3. Show a success notification and keep the saved values on screen
-4. In static mode the API must leave stored Expiry values unchanged (never clear them)
+Block save during pending/failed option or conditional loading, invalid fields or grids, active editor or concurrent save. PUT FORM_SAVE with static flag. Backend validates tenant/category/child membership, applicable dynamic options and required rules in dynamic mode, component/grid metadata and values in both modes. One SaveChangesAsync after mapping and applying changes; 201 creation or 200 update. Restore response state; static save does not overwrite dynamic fields. Omitted grids retain effective existing rows; submitted collection replaces its rows, subject to validation.
 
-## JSON Field Configuration
-Each field has: `key`, `label`, `type` (`text`, `list`, `options`, `date`, `time`), `required`, `default`, `dynamicOnly`, and `options` for list and options types. The API serves `Config/form-config.json` as-is. No admin screen.
+## API contracts
+All browser business calls use /api/gateway/{code} on VITE_GATEWAY_URL (default http://localhost:5296) and X-Tenant-Id from VITE_TENANT_ID (default 2).
 
-```json
-{
-  "fields": [
-    { "key": "name", "label": "Name", "type": "text", "required": true, "default": "", "dynamicOnly": false },
-    { "key": "category", "label": "Category", "type": "list", "required": true, "default": "General", "options": ["General", "Finance", "Operations"], "dynamicOnly": false },
-    { "key": "priority", "label": "Priority", "type": "options", "required": true, "default": "Medium", "options": ["Low", "Medium", "High"], "dynamicOnly": false },
-    { "key": "expiryDate", "label": "Expiry date", "type": "date", "required": false, "default": null, "dynamicOnly": true },
-    { "key": "expiryTime", "label": "Expiry time", "type": "time", "required": false, "default": null, "dynamicOnly": true }
-  ]
-}
-```
+| API code | Method | Business route |
+|---|---|---|
+| GET_FORM_CONFIG | GET | /api/v1/form-configurations |
+| GET_FORM_RECORD | GET | /api/v1/form-records/current |
+| FORM_SAVE | PUT | /api/v1/form-records/current |
+| GET_CATEGORIES | GET | /api/v1/categories |
+| GET_DEPENDENT_OPTIONS | GET | /api/v1/categories/{parentCategoryId}/dependent-options |
+| GET_CONDITIONAL_FIELDS | GET | /api/v1/conditional-field-rules |
 
-Name, Category and Priority are sample base fields and can be replaced.
+The gateway validates positive tenant header and uppercase code, looks up active tenant/code/method in ApiMaster, binds positive path parameters and permitted query parameters, validates allowed origin, forwards method/body/tenant/correlation server-to-server. No browser redirect; no hardcoded target URLs in frontend. Gateway generates correlation ID and Cache-Control: no-store; preserves upstream status, content type and body, not every upstream header. Missing mapping 404, routing DB failure 503, invalid input 400, unapproved destination/upstream failure/redirect 502, timeout 504. Business API retains legacy aliases /api/config, /api/record, /api/form/config, /api/form-record, /api/form/dependent-fields, /api/form-record/save. Direct business requests accept tenant header or query fallback; gateway requires header. Tenant selection is not authentication/authorization. Preserve versioned paths, DTOs, paging (server default 50, max 100, client requests 100), error messages and status codes.
 
-## API Endpoints
-- GET /api/config - Return the JSON field configuration
-- GET /api/record - Return the single record, or 404 if none
-- PUT /api/record?static=true|false - Create or update the single record; ignore Expiry fields when static=true
+## Data and startup
+Business tables: FormRecords, Categories, CategoryDependentOptions, DynamicFieldDefinitions, DynamicFieldDependencies, DynamicFieldValues, FormComponentValues. Grid ownership uses GridKey, InstanceKey, DisplayOrder, ValuesJson; standalone GridKey null. Composite tenant relationships and unique keys must remain intact. ApiMaster is created by existing SQL seed, not business EF migration. Business startup applies pending migrations; gateway has separate context. Use isolated verification DB. Do not run seeds blindly: insert-if-absent does not repair existing mappings or rules. No schema, connection string or configuration changes without approval.
 
-## Business Rules
-- Exactly one record exists (fixed Id = 1). Every load and save works on it
-- Base fields are required; Expiry date and Expiry time are optional
-- No other validation for now (no "expiry must be in the future" rule)
-- Expiry time is stored in UTC (ExpiryDate as DateOnly, ExpiryTimeUtc as TimeOnly)
-- Config fields have default values, so a field added later works with the existing record
-
-## Code Conventions
+## Conventions and scope
 - Positional records for request/response DTOs
 - File-scoped namespaces
 - Primary constructors for dependency injection
@@ -99,143 +54,26 @@ Name, Category and Priority are sample base fields and can be replaced.
 - Internal by default, public only where required (controllers, DTOs)
 - async/await for all database calls
 - TypeScript strict mode; function components and hooks only
+- Maintain existing public contracts, execution order and validation. Use type-only imports and controlled components.
+- Do not add authentication, roles, admin UI, external integration, rate limiting, deployment infrastructure or new architecture unless separately approved. Gateway and grid support are already in scope.
+- Update file-level docs when source changes; explain changes and verify diff. Do not assert regression pass without evidence.
 
-## Patterns We Use
-- Controllers with `[ApiController]` and attribute routing
-- EF Core DbContext directly in controllers
-- Manual mapping with extension methods
-- DataAnnotations (`[Required]`) for required base fields
-- ActionResult<T> return types (200, 404)
-- One generic DynamicForm component that renders from the config
-
-## Patterns We Do NOT Use
-- Repository pattern
-- AutoMapper or any mapping library
-- MediatR, CQRS or handler layers
-- Modular monolith or vertical slice structure
-- FluentValidation, Result<T>
-- Authentication, JWT, roles
-- Redux or any state management library
-- [FromServices] attribute
-
-## Out of Scope (do not build)
-- Login, authentication, roles or permissions
-- A list or table of saved records
-- Extra validation rules
-- An admin screen to edit the JSON config
-- Deployment, hosting, external integrations or notifications
-
-## Testing
-- Optional for the prototype; add only if asked
-- xUnit if tests are added
-- Test naming: [Method]_[Scenario]_[ExpectedResult]
-- Manual check against the acceptance criteria below
-
-## DI Registration
-- Program.cs: AddControllers, AddDbContext<AppDbContext> (SQL Server connection string from appsettings), AddEndpointsApiExplorer, AddSwaggerGen
-- CORS: allow the React dev origin (http://localhost:5173) for local development
-- No custom auto-scanning needed
-
-## Acceptance Criteria
-1. `?static=true` shows base fields and no Expiry fields
-2. `?static=false` shows base fields plus Expiry date and Expiry time
-3. No saved record: form opens blank with defaults. Saved record: form opens filled in
-4. Save writes to the database and shows a success notification
-5. Reloading after a save shows the saved values
-6. Saving in static mode leaves previously saved Expiry values unchanged
-7. Changing the JSON config (for example, adding a field) changes what the page renders without changing page code
-
-## How to Work in This Repo
-- Build in small increments, in this order: database and model, API endpoints, JSON config, React page, static/dynamic switching, save and notification
-- Explain each piece of code you add: what it does, why this approach, trade-offs
-- After each step, list the files created or changed
-- Prefer the simplest thing that satisfies the BRD. If a requirement is unclear, ask instead of guessing
-
-## Commands
+## Local commands and tests
+From repository root, in separate terminals:
+```powershell
+dotnet run --project api/DynamicForm.Api/DynamicForm.Api.csproj --launch-profile http
+dotnet run --project api/DynamicForm.Gateway/DynamicForm.Gateway.csproj --launch-profile http
+cd web
+npm run dev
 ```
-# API
-cd api/DynamicForm.Api && dotnet run
-
-# Web
-cd web && npm install && npm run dev
+Business API 5196, gateway 5296, frontend 5173. For build/test:
+```powershell
+dotnet build api/DynamicForm.Api/DynamicForm.Api.csproj
+dotnet build api/DynamicForm.Gateway/DynamicForm.Gateway.csproj
+cd web
+npm ci
+npm run build
+npm run lint
+node --test tests/*.test.mjs
 ```
-
-
----
-
-## Current implementation baseline — 20 November 2026
-
-This section is authoritative for the cascading dropdown and conditional mandatory implementation. It supersedes older endpoint and field-model notes above where they conflict. The original prototype behaviour (static/dynamic mode, one record per tenant, hidden-value preservation) remains in force.
-
-### Current data model
-
-- `Categories`: tenant-owned category master; `Id` is the stable parent ID.
-- `CategoryDependentOptions`: tenant-owned child options keyed by `TenantId` and `ParentCategoryId`.
-- `FormRecords.Category`: retained as a display/compatibility value.
-- `FormRecords.CategoryId`: stable foreign key to the tenant's category.
-- `FormRecords.CategoryDependentOptionId`: selected child option; its composite foreign key ensures it belongs to the selected category and tenant.
-- `FormRecords.StudentStatus`: controlling value ("Yes" or "No").
-- `DynamicFieldDefinitions`: dynamic field metadata/options.
-- `DynamicFieldDependencies`: reused for visibility rules. Nullable `RequiredOverride` means null = use the definition's default Required; true/false overrides it for the matching parent selection.
-- Do not create a duplicate `DynamicFieldValidationRules` entity while the existing dependency table can express the required rule.
-
-### Current API routes
-
-New frontend calls use:
-- GET `/api/v1/form-configurations`
-- GET `/api/v1/form-records/current`
-- PUT `/api/v1/form-records/current?static=true|false`
-- GET `/api/v1/categories?page=1&limit=100`
-- GET `/api/v1/categories/{parentCategoryId}/dependent-options?page=1&limit=100`
-- GET `/api/v1/conditional-field-rules?parentFieldKey={key}&selectedValue={value}&page=1&limit=100`
-
-The original `/api/config`, `/api/record`, `/api/form/config`, `/api/form-record`, `/api/form/dependent-fields` and `/api/form-record/save` routes are kept as compatibility aliases. Do not remove them while upgrading clients.
-
-All requests require the existing local `X-Tenant-Id` header (or the supported `tenantId` query parameter). This is prototype tenant selection, not authentication or authorization.
-
-### Cascading dropdown behaviour
-
-1. React fetches tenant categories from the paginated categories API.
-2. The Category dropdown stores the category ID as its value, while the API record keeps the category name for compatibility/display.
-3. When Category changes, clear `categoryDependentOptionId` and the old child options immediately.
-4. Fetch child options using the selected Category ID.
-5. Disable the child dropdown when Category is empty or the options request is pending.
-6. Ignore stale responses from earlier parent selections.
-7. Save the child option ID only if the API verifies the option belongs to the selected parent and tenant.
-
-The migration backfills existing FormRecords.Category values to Categories and seeds standard local sample categories/options for tenants 1 and 2. Existing tenant records and field-definition tenants are also included. The cascading SQL seed script also ensures the sample categories and child options exist for its selected @TenantId, so it can initialize another test tenant.
-
-### Conditional field and required behaviour
-
-- Static `studentStatus` is always present.
-- Student Status = Yes has no employment dependent fields.
-- Student Status = No loads the configured `designation` field.
-- Designation = Architect or Other loads `organizationType` with RequiredOverride = true.
-- Designation = Developer loads `organizationType` with RequiredOverride = false.
-- These are sample tenant rules and are seeded by `database/Seed-CascadingDropdowns-ConditionalMandatory.sql`.
-- A field is validated as required only when currently visible and its effective required value is true.
-- Hidden dynamic values stay in storage and are not overwritten just because they are hidden.
-- Backend validation derives the applicable fields from current parent values and rejects stale/non-applicable submitted fields.
-
-### API implementation rules
-
-- Use resource nouns, plural collection names and major URL version `/v1`.
-- GET is read-only; use PUT for replacing/upserting the current form resource.
-- Bound every collection response with `page` and `limit` (default 50, maximum 100) and return `items`, `page`, `limit`, `total`.
-- Return ASP.NET Core Problem Details for errors with a stable machine-readable `code`; field validation errors must be keyed by field key.
-- Use meaningful 200, 201, 204, 400, 404, 409, 410, 422 and 500 statuses. Never return 200 for an error.
-- Keep Swagger/OpenAPI aligned with the route and DTO contracts.
-- Validate tenant, category, child-option and dynamic-field ownership on the server.
-- Configure CORS for the local React origin and propagate `X-Correlation-ID` for request tracing.
-- Use structured logging and never log form field values.
-- Do not add authentication/authorization, caching, rate limiting, API gateways, circuit breakers, gRPC, GraphQL, event-driven features or HATEOAS in this prototype increment.
-
-### Seed and verification order
-
-1. Start the API once; EF Core applies pending migrations.
-2. Run `database/Seed-ConditionalFieldVisibility-Sample.sql` for the configured test tenant if those baseline dynamic definitions/dependencies are not already present.
-3. Run `database/Seed-CascadingDropdowns-ConditionalMandatory.sql` for the configured test tenant. This script ensures sample Categories and child options exist for its @TenantId, then seeds the conditional employment fields and rules.
-4. Run API build: `cd api/DynamicForm.Api && dotnet build`.
-5. Run frontend checks: `cd web && npm run build && npm run lint`.
-
-Do not assume the SQL seed scripts have run merely because the migration has run. The migration creates the schema and sample categories/options for the built-in test tenants; the SQL seed scripts ensure categories/options for the selected test tenant and create sample dynamic field definitions and conditional rules.
+Use compatible SDK/Node and existing lockfile. Six utility test files contain 29 declared tests. See [final regression plan](docs/FINAL_REGRESSION.md) for UI, API, SQL and tenant scenarios.

@@ -1,6 +1,6 @@
 # Dynamic Form Prototype — Current architecture
 
-Baseline: `5d62b5333a9c0d4df068e6e6f15ffd8ed05e9132`. This guide describes the implemented prototype, not a proposed redesign. Earlier BRD and END_TO_END_FLOW.md remain historical context; use this guide and current source for gateway and grid behavior.
+Baseline: `5d62b5333a9c0d4df068e6e6f15ffd8ed05e9132`. This guide describes the implemented prototype, not a proposed redesign. The BRD includes a current-scope addendum; earlier requirements and END_TO_END_FLOW.md retain historical context. Use this guide and current source for implementation details.
 
 ## System overview
 ```mermaid
@@ -72,8 +72,5 @@ node --test tests/*.test.mjs
 ```
 Use compatible installed tools and locked frontend dependencies; EF package declarations float within 10.*. See regression plan for runtime scenarios.
 
-## Known limitations preserved
-Prototype tenant selection is not authentication. Existing Max+1 record ID allocation may race. Conditional GET paging lacks a progress guard; configured options have a 1000-page cap. GET record treats all 404s as absence. Frontend conditional traversal is single pass versus backend iterative traversal. Startup migrations and configuration must be managed carefully. No behavior fixes introduced in documentation phases.
-
-## Completion status
-Phases 0–16 cover review, safe formatting and documentation. Phase 17 is reserved for actual build/lint/test and end-to-end regression; no pass claims until executed. See prior phase PRs and file guides.
+## Known limitations
+Prototype tenant selection is not authentication. Existing Max+1 record ID allocation may race. Conditional GET paging lacks a progress guard; configured options have a 1000-page cap. GET record treats all 404s as absence. Frontend conditional traversal is single pass versus backend iterative traversal. Startup migrations and configuration must be managed carefully.
