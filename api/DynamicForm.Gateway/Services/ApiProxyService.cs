@@ -1,4 +1,5 @@
 namespace DynamicForm.Gateway.Services;
+
 public sealed class ApiProxyService(HttpClient client, ILogger<ApiProxyService> logger)
 {
     public async Task<IResult> ForwardAsync(HttpContext ctx, Uri target, int tenant, string correlation)
@@ -26,16 +27,22 @@ public sealed class ApiProxyService(HttpClient client, ILogger<ApiProxyService> 
             return new UpstreamResult(status, response.Content.Headers.ContentType?.ToString(), body);
         }
         catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
-        { return Results.Problem(statusCode: 504, title: "Business API timed out"); }
+        {
+            return Results.Problem(statusCode: 504, title: "Business API timed out");
+        }
         catch (HttpRequestException)
-        { return Results.Problem(statusCode: 502, title: "Business API unavailable"); }
+        {
+            return Results.Problem(statusCode: 502, title: "Business API unavailable");
+        }
     }
+
     private sealed record UpstreamResult(int Status, string? ContentType, byte[] Body) : IResult
     {
         public async Task ExecuteAsync(HttpContext context)
         {
             context.Response.StatusCode = Status;
-            if (ContentType is not null) context.Response.ContentType = ContentType;
+            if (ContentType is not null)
+                context.Response.ContentType = ContentType;
             if (Status != 204 && Body.Length > 0)
                 await context.Response.Body.WriteAsync(Body, context.RequestAborted);
         }
