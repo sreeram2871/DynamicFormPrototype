@@ -1,4 +1,3 @@
-
 using DynamicForm.Api.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,7 +11,6 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<DynamicFieldDependency> DynamicFieldDependencies => Set<DynamicFieldDependency>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<CategoryDependentOption> CategoryDependentOptions => Set<CategoryDependentOption>();
-
     public DbSet<FormComponentValue> FormComponentValues => Set<FormComponentValue>();
 
     /// <summary>
@@ -53,7 +51,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         var formRecord = modelBuilder.Entity<FormRecord>();
         formRecord.Property(r => r.Id).ValueGeneratedNever();
-        formRecord.Property(r => r.StudentStatus).HasMaxLength(20).HasDefaultValue("Yes").IsRequired();
+        formRecord.Property(r => r.StudentStatus)
+            .HasMaxLength(20)
+            .HasDefaultValue("Yes")
+            .IsRequired();
         formRecord.HasIndex(r => r.TenantId).IsUnique();
         formRecord.HasOne<Category>()
             .WithMany()
