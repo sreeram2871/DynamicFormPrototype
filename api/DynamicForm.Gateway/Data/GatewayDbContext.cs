@@ -1,5 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+
 namespace DynamicForm.Gateway.Data;
+
 public sealed class ApiMaster
 {
     public int Id { get; set; }
@@ -9,9 +11,11 @@ public sealed class ApiMaster
     public string TargetUrl { get; set; } = "";
     public bool IsActive { get; set; } = true;
 }
+
 public sealed class GatewayDbContext(DbContextOptions<GatewayDbContext> options) : DbContext(options)
 {
     public DbSet<ApiMaster> ApiMaster => Set<ApiMaster>();
+
     protected override void OnModelCreating(ModelBuilder b)
     {
         var e = b.Entity<ApiMaster>();

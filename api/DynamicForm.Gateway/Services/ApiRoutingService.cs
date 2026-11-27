@@ -2,7 +2,9 @@ using DynamicForm.Gateway.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.WebUtilities;
 using System.Text.RegularExpressions;
+
 namespace DynamicForm.Gateway.Services;
+
 public sealed class ApiRoutingService(GatewayDbContext db, IConfiguration config)
 {
     public Task<ApiMaster?> ResolveAsync(int tenant, string code, string method, CancellationToken ct) =>
@@ -30,7 +32,8 @@ public sealed class ApiRoutingService(GatewayDbContext db, IConfiguration config
             !config.GetSection("Gateway:AllowedOrigins").Get<string[]>()!
                 .Contains(uri.GetLeftPart(UriPartial.Authority), StringComparer.OrdinalIgnoreCase))
             return (null, 502, "Unapproved API destination");
-        var allowed = route.ApiCode switch {
+        var allowed = route.ApiCode switch
+        {
             "GET_CATEGORIES" or "GET_DEPENDENT_OPTIONS" => new[] { "page", "limit" },
             "GET_CONDITIONAL_FIELDS" => new[] { "page", "limit", "parentFieldKey", "selectedValue" },
             "FORM_SAVE" => new[] { "static" },
@@ -38,7 +41,8 @@ public sealed class ApiRoutingService(GatewayDbContext db, IConfiguration config
         };
         foreach (var item in query)
         {
-            if (consumed.Contains(item.Key)) continue;
+            if (consumed.Contains(item.Key))
+                continue;
             if (!allowed.Contains(item.Key, StringComparer.Ordinal) || item.Value.Count != 1)
                 return (null, 400, "Unsupported query parameter");
             url = QueryHelpers.AddQueryString(url, item.Key, item.Value[0] ?? "");
