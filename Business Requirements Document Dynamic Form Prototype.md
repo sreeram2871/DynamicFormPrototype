@@ -1,6 +1,8 @@
 # Business Requirements Document: Dynamic Form Prototype
 
-Draft v0.1 · 11 November 2026 · Local prototype
+Original draft v0.1 · 11 November 2026 · Local prototype
+
+**Current scope update — 27 November 2026:** Section 14 consolidates the implemented gateway, metadata-driven fields, reusable components and grids. Sections 1–13 retain historical requirements and examples; where they conflict, Section 14 supersedes them for the current prototype. This is documentation alignment, not approval of additional features.
 
 ## 1. Purpose and overview
 
@@ -366,7 +368,7 @@ The backend must validate that submitted child option IDs belong to the selected
 
 The following API standards apply to new endpoints and any endpoint changed as part of this enhancement. These rules are the project's current API design baseline.
 
-**Explicit exclusions for this prototype:** Authentication and authorization, caching, rate limiting and advanced architecture patterns are not required. Do not add OAuth/JWT, role/policy authorization, Cache-Control/ETag/Redis, rate-limit middleware, API gateway, circuit breakers, gRPC, GraphQL, event-driven architecture or HATEOAS as part of this work.
+**Explicit exclusions for this prototype:** Authentication and authorization, caching, rate limiting and advanced architecture patterns are not required. For the original enhancement increment, OAuth/JWT, role/policy authorization, caching, rate-limit middleware, API gateway, circuit breakers, gRPC, GraphQL, event-driven architecture and HATEOAS were excluded. The subsequent gateway requirement in Section 14 supersedes the gateway exclusion; its no-store response header does not introduce caching.
 
 ### 11.1 Resource URIs
 
@@ -516,3 +518,62 @@ The existing Dynamic Form Prototype requirements in Sections 1–9 remain intact
 The new API functionality must follow the resource-oriented, versioned, paginated and documented REST conventions in Section 11, with consistent Problem Details errors and meaningful HTTP status codes.
 
 The prototype remains local and intentionally simple. Authentication/authorization, caching, rate limiting and advanced architecture patterns are excluded from this implementation increment.
+
+
+---
+
+## 14. Current consolidated requirements — Gateway, reusable components and grids
+
+### 14.1 Scope and business behavior
+The local prototype captures one current form record per tenant. It supports metadata-driven base fields and SQL-defined conditional fields, cascading API-backed options, conditional mandatory rules, reusable components and grid collections. React requests configuration and record through the gateway, initializes defaults if no record exists, restores saved values and displays success after valid save. No authentication, role-based authorization, admin configuration screen or deployment expansion is introduced. The grid lists child records, not a collection of main form records.
+
+### 14.2 Form and metadata requirements
+| Current field | Type | Required | Mode |
+|---|---|---|---|
+| Name | Text | Yes | Both |
+| Category | API list | Yes | Both |
+| Dependent Category | Cascading API list | No | Both |
+| Priority | Options Low/Medium/High | Yes | Both |
+| Are you a student? | Options Yes/No | Yes | Both |
+| Address Details | Reusable component grid | Yes | Both |
+| Applicable SQL-defined fields | Metadata-defined | Effective rule | Dynamic |
+
+Static mode is default; static=false enables conditional fields. Existing expiry values are dynamic string values in the current data model, not fixed DateOnly/TimeOnly columns; no new timezone conversion requirement is inferred. JSON metadata supplies controllingFields, fields and componentDefinitions. The config response combines JSON with tenant-owned dynamic definitions. Configured API list sources use apiCode, method, parameter bindings and response mapping. The client must not hardcode category-to-child or conditional-rule mappings. Changing a controlling value resets affected API descendants, ignores stale responses and recalculates visible/required fields.
+
+### 14.3 Conditional rules and validation
+Use existing DynamicFieldDependencies with active rule and nullable RequiredOverride (null inherits definition Required). No new DynamicFieldValidationRules table is required. Standard sample rules: Student No requires Designation; Architect/Other require Organization Type, Developer makes it optional; Student Yes hides those employment fields when no other rule activates them. Actual rules are tenant-configured. Multiple applicable fields are merged; conflicting effective requirements are rejected according to existing implementation. Validate applicable mandatory values, category/option ownership, dynamic option membership and component/grid values server-side; client prevents invalid submissions. Hidden dynamic values remain stored, including after static saves. Omitted hidden values must not be overwritten.
+
+### 14.4 API Gateway requirement
+Place gateway before business API. Receive request with API code and tenant header, look up active target URL using tenant, code and method in API Master, validate destination and parameters, then forward to business API. Keep target URLs configurable in SQL rather than hardcoded in React; changing an approved mapping can change the destination without frontend rebuild. Current design is a reverse proxy, not HTTP redirect: gateway makes one upstream business HTTP request for a successfully routed request, in addition to its own lookup and processing. No claim of removing the network hop. Gateway must preserve method, request body, tenant/correlation headers and upstream status/content type/body; reject unsupported destination, path/query parameters and redirects. Gateway sets correlation ID and no-store. Tenant header is required at gateway; direct business API retains existing tenant query fallback.
+
+| API code | Method | Business route |
+|---|---|---|
+| GET_FORM_CONFIG | GET | /api/v1/form-configurations |
+| GET_FORM_RECORD | GET | /api/v1/form-records/current |
+| FORM_SAVE | PUT | /api/v1/form-records/current |
+| GET_CATEGORIES | GET | /api/v1/categories |
+| GET_DEPENDENT_OPTIONS | GET | /api/v1/categories/{parentCategoryId}/dependent-options |
+| GET_CONDITIONAL_FIELDS | GET | /api/v1/conditional-field-rules |
+
+Client endpoint is /api/gateway/{code}; the business targets above are the seeded v1 mappings, not hardcoded frontend endpoints. FORM_SAVE uses static=true/false query; dependent options bind parentCategoryId; collection APIs use page/limit (default 50, max 100). Conditional requests use parentFieldKey and selectedValue. Existing legacy business aliases remain supported. Gateway errors include 400 invalid input, 404 absent/inactive mapping, 503 routing store failure, 502 destination/upstream/redirect failure and 504 timeout. Business validation retains 400, 404, 409, 422 and 500 as applicable. Creation returns 201 and update 200. The direct business Created result includes Location; current gateway forwards status/body/content type, not every upstream header. Problem Details requirements from Section 11 remain design guidance; gateway-specific errors do not all include an application code.
+
+### 14.5 Reusable components and collections
+Define reusable child metadata once and refer to it by componentKey. Standalone instances have independent scoped values, requiredness and API dependencies. Required instances always validate; optional instances validate required children when activated by nonblank values. A grid references a component definition and ordered display columns; the row retains all configured children, not only visible columns. Current addresses grid requires at least one valid row and supports at most 100 rows. Address fields: addressType (Primary, Shipping, Billing, Office, Other), addressLine1, optional addressLine2, country (India/USA), state, city and postalCode.
+
+The user can Add, View, Edit and Delete rows. Add/Edit uses isolated modal draft; invalid draft blocks local save, Cancel/Escape discards changes, delete requires confirmation. Row IDs remain stable when editing; rows retain order and independent ownership. Grid editor saves locally only. Main form save validates all applicable fields and grids, persists changes together, and reload restores rows. API-backed grid labels are display-only and must not replace saved IDs. Required grids cannot be saved empty.
+
+### 14.6 Data model and persistence
+Current business entities: FormRecords, Categories, CategoryDependentOptions, DynamicFieldDefinitions, DynamicFieldDependencies, DynamicFieldValues and FormComponentValues. ApiMaster stores routing mappings with unique tenant/code/method. FormRecords has one record per tenant, not a fixed global ID. FormComponentValues uses tenant/record ownership, ComponentKey, InstanceKey, optional GridKey, DisplayOrder and valid ValuesJson; standalone GridKey null. Maintain tenant consistency and stable identifiers. Submitted grid collections replace their rows; omitted grids preserve existing rows subject to validation. Existing historical child keys are retained when merging values for the same component definition. Main save uses one EF SaveChangesAsync after validation and mapping. No new migrations or schema changes are specified by this documentation update.
+
+### 14.7 Acceptance criteria for current scope
+1. Static and dynamic mode load with correct metadata, options, defaults and existing tenant data.
+2. All six frontend operations use gateway API codes; active mappings resolve by tenant/method and invalid mappings fail appropriately.
+3. Parent changes clear stale selections; latest dependent options and conditional visibility match configured data.
+4. Conditional mandatory rules and server-side validation reject invalid input; hidden values remain stored.
+5. Reusable instances and grids render configured fields; address rows can be added, viewed, edited, cancelled and deleted independently.
+6. Invalid or empty required grid blocks save; local popup changes do not write to SQL before main save.
+7. Valid main save persists current record, applicable dynamic values and grid rows; reload restores values, IDs and order.
+8. Tenant-specific data and parent/child relationships remain isolated; tenant selection does not imply authorization.
+9. Build, lint, utility tests and end-to-end regression verify existing behavior; results are recorded separately from this BRD.
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation flow and [final regression plan](docs/FINAL_REGRESSION.md) for testing. Original illustrative SQL and proposed entities in earlier sections are historical, not migration instructions.
