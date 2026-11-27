@@ -1,6 +1,10 @@
 import type { ComponentDefinition } from './componentConfig'
 
-export interface GridColumn { key: string; label: string }
+export interface GridColumn {
+  key: string;
+  label: string
+}
+
 export interface GridConfig {
   key: string
   label: string
@@ -9,6 +13,7 @@ export interface GridConfig {
   required: boolean
   columns: GridColumn[]
 }
+
 export interface ResolvedGrid {
   instance: GridConfig
   definition: ComponentDefinition

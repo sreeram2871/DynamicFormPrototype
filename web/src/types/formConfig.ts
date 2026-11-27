@@ -1,5 +1,4 @@
 import type { ComponentDefinition, FormItem, ResolvedComponent } from './componentConfig'
-
 import type { ResolvedGrid } from './gridConfig'
 
 // Static fields are described by form-config.json. Dynamic fields are loaded from SQL Server.
