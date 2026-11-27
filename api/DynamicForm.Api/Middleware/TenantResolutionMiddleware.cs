@@ -20,7 +20,9 @@ internal sealed class TenantResolutionMiddleware(RequestDelegate next)
         }
 
         var hasHeader = context.Request.Headers.TryGetValue(TenantHeader.HeaderName, out var rawHeader);
-        var rawTenantId = hasHeader ? rawHeader.ToString() : context.Request.Query["tenantId"].ToString();
+        var rawTenantId = hasHeader
+            ? rawHeader.ToString()
+            : context.Request.Query["tenantId"].ToString();
 
         if (!int.TryParse(rawTenantId, out var tenantId) || tenantId <= 0)
         {
@@ -33,6 +35,7 @@ internal sealed class TenantResolutionMiddleware(RequestDelegate next)
                 Instance = context.Request.Path
             };
             problem.Extensions["code"] = "TENANT_ID_REQUIRED";
+
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             context.Response.ContentType = "application/problem+json";
             await context.Response.WriteAsJsonAsync(
