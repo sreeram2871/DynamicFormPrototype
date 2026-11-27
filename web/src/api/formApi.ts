@@ -44,7 +44,10 @@ async function requestJson<T>(path: string, message: string, init?: RequestInit)
  * primitive fields and conditional definitions.
  */
 export async function getConfig(): Promise<RawFormConfig> {
-  return requestJson<RawFormConfig>('/api/gateway/GET_FORM_CONFIG', 'Loading the form configuration failed.')
+  return requestJson<RawFormConfig>(
+    '/api/gateway/GET_FORM_CONFIG',
+    'Loading the form configuration failed.'
+  )
 }
 
 export async function getDependentFields(
@@ -109,13 +112,15 @@ export async function executeConfiguredApi(
   const path = '/api/gateway/' + code
   const query = new URLSearchParams()
   for (const [key, binding] of Object.entries(config.pathParameters ?? {})) {
-    if (code !== 'GET_DEPENDENT_OPTIONS' || !['id', 'parentCategoryId'].includes(key)) throw new Error('Unsupported API path parameter.')
+    if (code !== 'GET_DEPENDENT_OPTIONS' || !['id', 'parentCategoryId'].includes(key))
+      throw new Error('Unsupported API path parameter.')
     const value = resolveBinding(binding, values)
     if (!value) throw new Error('Missing API path parameter: ' + key)
     query.set('parentCategoryId', value)
   }
   for (const [key, binding] of Object.entries(config.queryParameters ?? {})) {
-    if (['page', 'limit', 'tenantid', 'parentcategoryid', 'id'].includes(key.toLowerCase())) throw new Error('Reserved API parameter: ' + key)
+    if (['page', 'limit', 'tenantid', 'parentcategoryid', 'id'].includes(key.toLowerCase()))
+      throw new Error('Reserved API parameter: ' + key)
     const value = resolveBinding(binding, values)
     if (!value) throw new Error('Missing API query parameter: ' + key)
     query.set(key, value)
@@ -125,7 +130,11 @@ export async function executeConfiguredApi(
   for (let page = 1; page <= 1000; page++) {
     query.set('page', String(page))
     query.set('limit', String(PAGE_SIZE))
-    const result = await requestJson<Record<string, unknown>>(path + '?' + query, 'Loading configured options failed.', { redirect: 'error' })
+    const result = await requestJson<Record<string, unknown>>(
+      path + '?' + query,
+      'Loading configured options failed.',
+      { redirect: 'error' }
+    )
     const items = result[config.responseMapping.items]
     const total = result.total
     if (!Array.isArray(items) || typeof total !== 'number' || !Number.isSafeInteger(total) || total < 0) {
@@ -134,7 +143,8 @@ export async function executeConfiguredApi(
     for (const item of items) {
       const value: unknown = item?.[config.responseMapping.value]
       const label: unknown = item?.[config.responseMapping.label]
-      if ((typeof value !== 'string' && typeof value !== 'number') || typeof label !== 'string' || !String(value) || seen.has(String(value))) {
+      if ((typeof value !== 'string' && typeof value !== 'number') ||
+          typeof label !== 'string' || !String(value) || seen.has(String(value))) {
         throw new Error('Invalid or duplicate configured option.')
       }
       seen.add(String(value))
@@ -203,7 +213,11 @@ async function readApiError(response: Response, fallback: string): Promise<ApiEr
   try {
     const body = await response.json() as ApiProblemDetails
     const messages = Object.values(body.errors ?? {}).flat()
-    return new ApiError(messages.join(' ') || body.detail || body.title || fallback, response.status, body)
+    return new ApiError(
+      messages.join(' ') || body.detail || body.title || fallback,
+      response.status,
+      body
+    )
   } catch {
     return new ApiError(fallback + ' (HTTP ' + response.status + ').', response.status, {})
   }
