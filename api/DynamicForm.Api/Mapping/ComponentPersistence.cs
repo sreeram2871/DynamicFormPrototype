@@ -14,13 +14,13 @@ internal static class ComponentPersistence
     /// Resolves dependent selections within the same instance and tenant. Optional empty
     /// instances clear stored values; an omitted collection preserves legacy compatibility.
     /// </summary>
-
     public static async Task<Dictionary<string, string[]>> ValidateAsync(
         JsonElement root, List<ComponentValueDto>? submitted, AppDbContext db,
         int tenantId, CancellationToken cancellationToken, FormRecord record)
     {
         var errors = new Dictionary<string, string[]>(StringComparer.Ordinal);
-        if (submitted is null) return errors;
+        if (submitted is null)
+            return errors;
         var instances = root.GetProperty("fields").EnumerateArray()
             .Where(item => item.GetProperty("type").GetString() == "component")
             .ToDictionary(item => item.GetProperty("key").GetString()!, StringComparer.Ordinal);
@@ -107,12 +107,12 @@ internal static class ComponentPersistence
     /// instances and previously stored child keys. The caller saves all changes together
     /// with base and dynamic fields in the same EF Core operation.
     /// </summary>
-
     public static void Apply(FormRecord record, List<ComponentValueDto>? submitted, AppDbContext db)
     {
         foreach (var component in submitted ?? [])
         {
-            var existing = record.ComponentValues.FirstOrDefault(value => value.GridKey is null && value.InstanceKey == component.InstanceKey);
+            var existing = record.ComponentValues.FirstOrDefault(value =>
+                value.GridKey is null && value.InstanceKey == component.InstanceKey);
             if (component.Values.Values.All(string.IsNullOrWhiteSpace))
             {
                 if (existing is not null)
@@ -151,7 +151,8 @@ internal static class ComponentPersistence
             ? JsonSerializer.Deserialize<Dictionary<string, string?>>(existing.ValuesJson) ?? new()
             : new Dictionary<string, string?>();
         existing.ComponentKey = componentKey;
-        foreach (var (key, value) in submitted) values[key] = value;
+        foreach (var (key, value) in submitted)
+            values[key] = value;
         existing.ValuesJson = JsonSerializer.Serialize(values);
     }
 }
