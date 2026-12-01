@@ -113,7 +113,7 @@ public sealed class FileUploadController(IFileStreamService streams) : Controlle
         }
     }
 
-    private FileUploadResponseDto CreateUploadResponse(FileStreamResult result, string? fileName, string? contentType) =>
+    private FileUploadResponseDto CreateUploadResponse(DynamicForm.Api.Models.FileStreamResult result, string? fileName, string? contentType) =>
         new(true, "File stream received successfully", HttpContext.GetTenantId(), fileName,
             contentType, result.FileSizeBytes, result.Sha256, HttpContext.TraceIdentifier);
 
