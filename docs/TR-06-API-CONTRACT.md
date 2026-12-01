@@ -1,6 +1,6 @@
 # TR-06 — File upload API contract (Phase 03)
 
-Status: design committed for review; endpoints are not implemented yet. Phase 02 source review completed; build, lint, unit, SQL and runtime baseline tests deferred at the user's request until final regression. No pass claims.
+Status: implementation committed on the feature branch; runtime verification pending. Phase 02 source review completed; build, lint, unit, SQL and runtime baseline tests deferred at the user's request until final regression. No pass claims.
 
 ## Scope
 Forward opaque file bytes through the existing tenant-aware proxy. The receiving business API consumes the stream incrementally, counts bytes and calculates SHA-256. No file parsing, persistence, download, conversion, or schema migration is required.
@@ -52,3 +52,7 @@ Use existing Problem Details conventions: 400 invalid tenant, malformed multipar
 - Reject malformed/truncated multipart, multiple parts, empty/oversized inputs; test unknown length, cancellation, timeout and tenant mappings.
 - Existing six gateway API codes and TR-01–TR-05 regressions remain unchanged.
 - Final local build/lint/test/SQL/runtime results must be recorded before master merge. No merge without explicit approval.
+
+
+## TR-06 — File stream forwarding
+The feature branch adds POST FILE_UPLOAD and FILE_UPLOAD_RAW routes via the existing tenant-specific ApiMaster lookup. The proxy forwards the original request stream and Content-Type (including boundary), with a known Content-Length when supplied; no file-format-specific parsing. The business API reads either one multipart file section or the raw octet-stream using the same incremental SHA-256 and byte-count service. Default limits: 50 MiB individual file, 51 MiB request, 120-second upload timeout; regular API timeout stays 30 seconds. Uploads do not persist files or form data. Tenant identification is not authentication. See [final regression](TR-06-FINAL-REGRESSION.md) for setup, test evidence and release gate. Source implementation is committed; builds and runtime tests are pending. No merge without explicit approval.

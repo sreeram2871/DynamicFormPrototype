@@ -74,3 +74,7 @@ Use compatible installed tools and locked frontend dependencies; EF package decl
 
 ## Known limitations
 Prototype tenant selection is not authentication. Existing Max+1 record ID allocation may race. Conditional GET paging lacks a progress guard; configured options have a 1000-page cap. GET record treats all 404s as absence. Frontend conditional traversal is single pass versus backend iterative traversal. Startup migrations and configuration must be managed carefully.
+
+
+## TR-06 — File stream forwarding
+The feature branch adds POST FILE_UPLOAD and FILE_UPLOAD_RAW routes via the existing tenant-specific ApiMaster lookup. The proxy forwards the original request stream and Content-Type (including boundary), with a known Content-Length when supplied; no file-format-specific parsing. The business API reads either one multipart file section or the raw octet-stream using the same incremental SHA-256 and byte-count service. Default limits: 50 MiB individual file, 51 MiB request, 120-second upload timeout; regular API timeout stays 30 seconds. Uploads do not persist files or form data. Tenant identification is not authentication. See [final regression](docs/TR-06-FINAL-REGRESSION.md) for setup, test evidence and release gate. Source implementation is committed; builds and runtime tests are pending. No merge without explicit approval.

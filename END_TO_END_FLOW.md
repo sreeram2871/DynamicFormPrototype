@@ -302,3 +302,7 @@ Demo: open dynamic mode, inspect Gateway Network calls, switch Finance/Operation
 ## 12. Existing limitations
 
 Tenant header is not authorization. Current ID allocation Max+1 may race. Conditional client traversal and backend traversal differ as described above. Conditional pagination lacks progress guard. Client getRecord treats all 404s as absence. The gateway does not forward every upstream header. Startup migrations require care; existing seed scripts do not repair mappings. These are existing behavior, not proposed changes.
+
+
+## TR-06 — File stream forwarding
+The feature branch adds POST FILE_UPLOAD and FILE_UPLOAD_RAW routes via the existing tenant-specific ApiMaster lookup. The proxy forwards the original request stream and Content-Type (including boundary), with a known Content-Length when supplied; no file-format-specific parsing. The business API reads either one multipart file section or the raw octet-stream using the same incremental SHA-256 and byte-count service. Default limits: 50 MiB individual file, 51 MiB request, 120-second upload timeout; regular API timeout stays 30 seconds. Uploads do not persist files or form data. Tenant identification is not authentication. See [final regression](docs/TR-06-FINAL-REGRESSION.md) for setup, test evidence and release gate. Source implementation is committed; builds and runtime tests are pending. No merge without explicit approval.

@@ -577,3 +577,7 @@ Current business entities: FormRecords, Categories, CategoryDependentOptions, Dy
 9. Build, lint, utility tests and end-to-end regression verify existing behavior; results are recorded separately from this BRD.
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation flow and [final regression plan](docs/FINAL_REGRESSION.md) for testing. Original illustrative SQL and proposed entities in earlier sections are historical, not migration instructions.
+
+
+## TR-06 — File stream forwarding
+The feature branch adds POST FILE_UPLOAD and FILE_UPLOAD_RAW routes via the existing tenant-specific ApiMaster lookup. The proxy forwards the original request stream and Content-Type (including boundary), with a known Content-Length when supplied; no file-format-specific parsing. The business API reads either one multipart file section or the raw octet-stream using the same incremental SHA-256 and byte-count service. Default limits: 50 MiB individual file, 51 MiB request, 120-second upload timeout; regular API timeout stays 30 seconds. Uploads do not persist files or form data. Tenant identification is not authentication. See [final regression](docs/TR-06-FINAL-REGRESSION.md) for setup, test evidence and release gate. Source implementation is committed; builds and runtime tests are pending. No merge without explicit approval.
