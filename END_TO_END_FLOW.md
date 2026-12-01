@@ -1,6 +1,6 @@
 # Dynamic Form Prototype — End-to-End Flow
 
-This guide follows the current implementation from application startup through form initialization, user interaction, validation, gateway forwarding, persistence and reload. Examples use tenant 2 and the standard seed configuration; actual IDs, rules and available options depend on the database. See [BRD](Business%20Requirements%20Document%20Dynamic%20Form%20Prototype.md) Section 14 and [architecture](ARCHITECTURE.md).
+This guide follows the current implementation from application startup through form initialization, user interaction, validation, gateway forwarding, persistence, reload and independent file streaming. Examples use tenant 2 and the standard seed configuration; actual IDs, rules and available options depend on the database. See [BRD](Business%20Requirements%20Document%20Dynamic%20Form%20Prototype.md) Sections 14–15 and [architecture](ARCHITECTURE.md).
 
 ## 1. High-level architecture
 
@@ -50,6 +50,9 @@ Frontend settings: VITE_GATEWAY_URL (default http://localhost:5296) and VITE_TEN
 | [componentRegistry.ts](web/src/components/componentRegistry.ts) | Explicit supported component implementations |
 | [DynamicGrid.tsx](web/src/components/DynamicGrid.tsx) | Grid columns, view/edit/delete and display labels |
 | [ComponentPopup.tsx](web/src/components/ComponentPopup.tsx) | Native modal editor, local validation and focus |
+| [FileUploadDemo.tsx](web/src/components/FileUploadDemo.tsx) | Header upload action, native upload modal, validation and notifications |
+| [FileUploadController.cs](api/DynamicForm.Api/Controllers/FileUploadController.cs) | Multipart and raw stream receivers |
+| [FileStreamService.cs](api/DynamicForm.Api/Services/FileStreamService.cs) | Incremental byte count and SHA-256 |
 | [useComponentDraft.ts](web/src/hooks/useComponentDraft.ts) | Isolated draft state, option loading and retry |
 | [componentDraft.ts](web/src/componentDraft.ts) | Draft creation, edits, validation, row conversion |
 | [gridMetadata.ts](web/src/gridMetadata.ts), [gridValues.ts](web/src/gridValues.ts), [gridLabels.ts](web/src/gridLabels.ts) | Grid configuration, local collections, payload and display labels |
@@ -69,7 +72,7 @@ Frontend settings: VITE_GATEWAY_URL (default http://localhost:5296) and VITE_TEN
 2. Gateway Program maps /api/gateway/{code}; sets Cache-Control:no-store and generated X-Correlation-ID; validates positive tenant and uppercase code syntax.
 3. ApiRoutingService.ResolveAsync queries ApiMaster without tracking by tenant, code, method and IsActive. Missing mapping returns 404; routing DB exception returns 503.
 4. BuildTarget substitutes supported positive integer path parameters (parentCategoryId/id), consumes them from query, validates HTTP(S) absolute URL, allowed origin, no embedded credentials/query/fragment or recursive gateway target; adds only permitted single-valued query parameters.
-5. ApiProxyService.ForwardAsync constructs HttpRequestMessage with original method, tenant and correlation headers, optional Accept and request body/content type for non-GET/HEAD. HttpClient has 30-second timeout, automatic redirects/cookies/proxy disabled.
+5. ApiProxyService.ForwardAsync constructs HttpRequestMessage with original method, tenant and correlation headers, optional Accept and request body/content type for non-GET/HEAD. A linked cancellation token sets a 30-second regular request timeout or configurable upload timeout (default 120 seconds); automatic redirects/cookies/proxy are disabled. Known Content-Length and Content-Type are forwarded.
 6. Upstream status/content type/body are buffered and returned; 204 has no response body. Other upstream headers (including Location) are not generally forwarded. Upstream redirects become 502; transport failure 502; timeout 504 unless caller cancellation.
 7. Business middleware resolves tenant and correlation, and controller performs relevant validation and queries. Gateway itself does not execute business persistence.
 
@@ -81,6 +84,8 @@ Frontend settings: VITE_GATEWAY_URL (default http://localhost:5296) and VITE_TEN
 | executeConfiguredApi | GET_DEPENDENT_OPTIONS | GET | /api/v1/categories/{parentCategoryId}/dependent-options |
 | getDependentFields | GET_CONDITIONAL_FIELDS | GET | /api/v1/conditional-field-rules |
 | saveRecord | FORM_SAVE | PUT | /api/v1/form-records/current |
+| uploadFile (multipart) | FILE_UPLOAD | POST | /api/v1/files/upload |
+| uploadFile (raw) | FILE_UPLOAD_RAW | POST | /api/v1/files/upload/raw |
 
 Browser endpoints are /api/gateway/{code}. Categories/options allow page and limit; dependent options consume parentCategoryId; conditional fields also allow parentFieldKey and selectedValue; save allows static. Existing direct business compatibility routes remain available.
 
@@ -180,7 +185,7 @@ Standalone component instances scope keys and bindings to instance key; optional
 
 ## 8. Main form validation and save
 
-App.handleSubmit checks synchronous save guard, pending dependencies/options and loading failures. It validates applicable required fields (checkbox requires exact true), then grids; focuses invalid control or validation summary. If valid it sets saving guard, calls toSavePayload and saveRecord. Static mode sends empty dynamic field list; both modes submit configured components and grid collections.
+App.handleSubmit checks the upload-modal guard, synchronous save guard, pending dependencies/options and loading failures. It validates applicable required fields (checkbox requires exact true), then grids; focuses invalid control or validation summary. If valid it sets saving guard, calls toSavePayload and saveRecord. Static mode sends empty dynamic field list; both modes submit configured components and grid collections.
 
 Illustrative payload (IDs must be replaced by actual active tenant IDs; selected rules and required fields depend on fixture):
 
@@ -302,3 +307,45 @@ Demo: open dynamic mode, inspect Gateway Network calls, switch Finance/Operation
 ## 12. Existing limitations
 
 Tenant header is not authorization. Current ID allocation Max+1 may race. Conditional client traversal and backend traversal differ as described above. Conditional pagination lacks progress guard. Client getRecord treats all 404s as absence. The gateway does not forward every upstream header. Startup migrations require care; existing seed scripts do not repair mappings. These are existing behavior, not proposed changes.
+
+## 13. File upload (TR-06) — end-to-end flow
+
+### 13.1 UI and request
+App renders FileUploadDemo in the header, outside the main form. The top-right + Upload File button is disabled during initialization, load failure, dependency loading, main save, address editor or an open upload modal. DynamicForm reports address editor state to App and prevents main save/editor opening during the upload modal. FileUploadPopup uses a native dialog; selection is isolated from form state. It rejects empty and above-default-50-MiB files locally and disables Upload until a valid selection. The active AbortController guards duplicate requests; Cancel, Escape or Close abort and dismiss. The frontend calls uploadFile(file, 'multipart', signal) in formApi.ts; FormData includes a single file part, with boundary generated by the browser. Raw mode is available via the existing technical API, not a UI dropdown.
+
+### 13.2 Gateway and business API
+```mermaid
+sequenceDiagram
+ participant U as User
+ participant F as FileUploadPopup / formApi
+ participant G as Gateway
+ participant M as ApiMaster
+ participant B as FileUploadController
+ participant S as FileStreamService
+ U->>F: Select file and click Upload
+ F->>G: POST FILE_UPLOAD + multipart + tenant
+ G->>M: Active tenant/code/method lookup
+ M-->>G: Approved target
+ G->>B: Forward Request.Body via StreamContent
+ B->>B: Disable form binding, read multipart section
+ B->>S: ValidateAsync(section.Body, cancellationToken)
+ S->>S: Incremental reads, count, SHA-256
+ S-->>B: FileStreamResult
+ B->>B: Reject additional multipart sections
+ B-->>G: JSON result or Problem Details
+ G-->>F: Status, content type, body, correlation
+ F-->>U: Success notification or retryable error
+```
+The gateway generates correlation ID and validates route/allowed origin/query; UploadPolicy identifies the two file API codes and applies request size policy. ForwardAsync copies the request body stream, known Content-Length and original Content-Type, uses linked timeout/cancellation, and relays the buffered small JSON response. The business FileUploadRequestLimitFilter applies configurable total body limit. DisableFormValueModelBindingAttribute avoids MVC form value providers for these endpoints. UploadMultipartAsync validates media type, boundary and file disposition/name; MultipartReader passes the file section body to the shared service and rejects additional sections. UploadRawAsync accepts application/octet-stream and passes Request.Body directly, with null filename. FileStreamService rents a 64 KiB buffer, reads asynchronously from current position, checks cancellation and actual byte count, calculates SHA-256 incrementally, rejects zero bytes and bytes above the configured limit, and clears/returns the buffer in finally; it does not dispose the input stream. No parsing, storage or business database write occurs.
+
+### 13.3 Result and notifications
+On HTTP 200 the JSON contains success, message, tenantId, fileName, contentType, fileSizeBytes, sha256 and correlationId. The UI checks success and received size, closes the modal and shows File uploaded successfully. for five seconds or until dismissed. Failure stays in the modal with a red message and retry; 413 receives a size error. Cancellation closes without success. The next file requires reopening the modal. No technical response data appears in the notification. Form data and grids are not reset or saved by upload.
+
+### 13.4 Local configuration and verification
+Run the existing business migrations and updated database/Seed-ApiMaster.sql in the intended isolated database; database/Verify-TR06.sql verifies mappings without writes. Default file limit 52,428,800 bytes, request limit 53,477,376 bytes, upload timeout 120 seconds; regular API timeout 30 seconds. Align FileStreaming settings on gateway/business API and frontend default if changing size. Test both APIs with synthetic files:
+```powershell
+curl.exe -i -H "X-Tenant-Id: 2" -F "file=@Employees.xlsx" http://localhost:5296/api/gateway/FILE_UPLOAD
+curl.exe -i -H "X-Tenant-Id: 2" -H "Content-Type: application/octet-stream" --data-binary "@Employees.csv" http://localhost:5296/api/gateway/FILE_UPLOAD_RAW
+Get-FileHash Employees.xlsx -Algorithm SHA256
+```
+Compare original and received lengths and hashes. Direct business paths are /api/v1/files/upload and /api/v1/files/upload/raw on port 5196. Use Postman/cURL for server-side negative tests, since the UI rejects empty and oversized selections before sending. See the existing [regression plan](docs/FINAL_REGRESSION.md) for detailed tests and streaming probe. Full regression is not certified by documentation or merge.

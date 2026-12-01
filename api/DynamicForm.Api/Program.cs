@@ -1,5 +1,7 @@
 using DynamicForm.Api.Data;
 using DynamicForm.Api.Middleware;
+using DynamicForm.Api.Services;
+using DynamicForm.Api.Models;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,6 +10,12 @@ const string DevCorsPolicy = "ReactDevOrigin";
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
+builder.Services.AddScoped<DynamicForm.Api.Filters.FileUploadRequestLimitFilter>();
+builder.Services.AddScoped<IFileStreamService, FileStreamService>();
+builder.Services.AddOptions<FileStreamingOptions>()
+    .BindConfiguration("FileStreaming")
+    .Validate(o => o.IsValid(), "Invalid file streaming limits.")
+    .ValidateOnStart();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {

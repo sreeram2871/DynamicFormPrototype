@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
+import { FileUploadDemo } from './components/FileUploadDemo'
 import { componentRegistry } from './components/componentRegistry'
 import { resolveFormMetadata } from './componentMetadata'
 import { buildInitialValues, toSavePayload } from './formValues'
@@ -83,6 +84,8 @@ function App() {
   const [optionsState, setOptionsState] = useState<OptionsState>({})
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [addressEditorOpen, setAddressEditorOpen] = useState(false)
+  const [uploadOpen, setUploadOpen] = useState(false)
   const [loadingDependencies, setLoadingDependencies] = useState(false)
   const [conditionalLoadError, setConditionalLoadError] = useState<string | null>(null)
   const conditionalLoadingRef = useRef(false)
@@ -311,7 +314,7 @@ function App() {
    * existing loading guards. Validates and restores independent grid collections as well.
    */
   async function handleSubmit() {
-    if (!config || savingRef.current || conditionalLoadingRef.current || Object.values(optionsRef.current).some(field => field.loading)) return
+    if (!config || uploadOpen || savingRef.current || conditionalLoadingRef.current || Object.values(optionsRef.current).some(field => field.loading)) return
     if (conditionalErrorRef.current) {
       setNotice({ kind: 'error', text: 'Resolve conditional field loading errors before saving.' })
       return
@@ -372,7 +375,11 @@ function App() {
 
   return (
     <main>
-      <h1>Dynamic Form</h1>
+      <FileUploadDemo
+        disabled={!config || !!error || saving || loadingDependencies || loadingDependentOptions || addressEditorOpen}
+        open={uploadOpen}
+        onOpenChange={setUploadOpen}
+      />
       {error && <p className="error" role="alert">{error}</p>}
       {!error && !config && <p>Loading...</p>}
       {config && (
@@ -384,6 +391,8 @@ function App() {
           fieldErrors={fieldErrors}
           isStatic={isStatic}
           saving={saving}
+          uploadOpen={uploadOpen}
+          onEditorOpenChange={setAddressEditorOpen}
           loadingDependencies={loadingDependencies}
           loadingDependentOptions={loadingDependentOptions}
           onChange={(key, value) => void handleChange(key, value)}

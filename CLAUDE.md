@@ -40,6 +40,8 @@ All browser business calls use /api/gateway/{code} on VITE_GATEWAY_URL (default 
 | GET_CATEGORIES | GET | /api/v1/categories |
 | GET_DEPENDENT_OPTIONS | GET | /api/v1/categories/{parentCategoryId}/dependent-options |
 | GET_CONDITIONAL_FIELDS | GET | /api/v1/conditional-field-rules |
+| FILE_UPLOAD | POST | /api/v1/files/upload |
+| FILE_UPLOAD_RAW | POST | /api/v1/files/upload/raw |
 
 The gateway validates positive tenant header and uppercase code, looks up active tenant/code/method in ApiMaster, binds positive path parameters and permitted query parameters, validates allowed origin, forwards method/body/tenant/correlation server-to-server. No browser redirect; no hardcoded target URLs in frontend. Gateway generates correlation ID and Cache-Control: no-store; preserves upstream status, content type and body, not every upstream header. Missing mapping 404, routing DB failure 503, invalid input 400, unapproved destination/upstream failure/redirect 502, timeout 504. Business API retains legacy aliases /api/config, /api/record, /api/form/config, /api/form-record, /api/form/dependent-fields, /api/form-record/save. Direct business requests accept tenant header or query fallback; gateway requires header. Tenant selection is not authentication/authorization. Preserve versioned paths, DTOs, paging (server default 50, max 100, client requests 100), error messages and status codes.
 
@@ -77,3 +79,6 @@ npm run lint
 node --test tests/*.test.mjs
 ```
 Use compatible SDK/Node and existing lockfile. Six utility test files contain 29 declared tests. See [final regression plan](docs/FINAL_REGRESSION.md) for UI, API, SQL and tenant scenarios.
+
+## File streaming (TR-06)
+The existing gateway supports POST FILE_UPLOAD and FILE_UPLOAD_RAW, configured in ApiMaster per tenant/code/method. It forwards request streams, original content type and known content length without parsing file formats. The business API consumes one multipart file section or raw octet-stream, calculates SHA-256 and byte count incrementally, and returns validation JSON without storing files or modifying form records. Defaults: 50 MiB file, 51 MiB request, 120-second upload timeout (regular requests 30 seconds). The top-right Upload File action opens an independent modal; success closes it with a short notification, failure permits retry. See the BRD and END_TO_END_FLOW.md for the full behavior and the existing regression plan for tests. Runtime verification is recorded separately; tenant identification is not authentication.

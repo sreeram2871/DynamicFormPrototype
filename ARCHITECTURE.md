@@ -47,6 +47,8 @@ Gateway assigns correlation ID and no-store. Validates positive tenant and code 
 | GET_CONDITIONAL_FIELDS | GET | /api/v1/conditional-field-rules |
 | GET_FORM_RECORD | GET | /api/v1/form-records/current |
 | FORM_SAVE | PUT | /api/v1/form-records/current |
+| FILE_UPLOAD | POST | /api/v1/files/upload |
+| FILE_UPLOAD_RAW | POST | /api/v1/files/upload/raw |
 
 ## Frontend flow
 main.tsx mounts App in StrictMode. App loads raw config and record concurrently, resolves metadata using explicit registry, loads independent dropdowns then dependent options, restores values/grids, and resolves conditional fields in dynamic mode. Static mode is default; query static=false enables conditional fields. On change, affected API descendants clear and reload; request IDs suppress stale results. Conditional rules follow configured controlling-field order. Frontend options normalize numeric IDs to strings; backend category lookup uses canonical name for rule evaluation.
@@ -74,3 +76,6 @@ Use compatible installed tools and locked frontend dependencies; EF package decl
 
 ## Known limitations
 Prototype tenant selection is not authentication. Existing Max+1 record ID allocation may race. Conditional GET paging lacks a progress guard; configured options have a 1000-page cap. GET record treats all 404s as absence. Frontend conditional traversal is single pass versus backend iterative traversal. Startup migrations and configuration must be managed carefully.
+
+## File streaming (TR-06)
+The existing gateway supports POST FILE_UPLOAD and FILE_UPLOAD_RAW, configured in ApiMaster per tenant/code/method. It forwards request streams, original content type and known content length without parsing file formats. The business API consumes one multipart file section or raw octet-stream, calculates SHA-256 and byte count incrementally, and returns validation JSON without storing files or modifying form records. Defaults: 50 MiB file, 51 MiB request, 120-second upload timeout (regular requests 30 seconds). The top-right Upload File action opens an independent modal; success closes it with a short notification, failure permits retry. See the BRD and END_TO_END_FLOW.md for the full behavior and the existing regression plan for tests. Runtime verification is recorded separately; tenant identification is not authentication.
