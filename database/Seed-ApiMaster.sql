@@ -16,6 +16,8 @@ CROSS JOIN (VALUES
 ('GET_DEPENDENT_OPTIONS','GET','/api/v1/categories/{parentCategoryId}/dependent-options'),
 ('GET_CONDITIONAL_FIELDS','GET','/api/v1/conditional-field-rules'),
 ('GET_FORM_RECORD','GET','/api/v1/form-records/current'),
-('FORM_SAVE','PUT','/api/v1/form-records/current')
+('FORM_SAVE','PUT','/api/v1/form-records/current'),
+('FILE_UPLOAD','POST','/api/v1/files/upload'),
+('FILE_UPLOAD_RAW','POST','/api/v1/files/upload/raw')
 ) r(Code,Method,Path)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.ApiMaster a WHERE a.TenantId=t.TenantId AND a.ApiCode=r.Code AND a.HttpMethod=r.Method);
