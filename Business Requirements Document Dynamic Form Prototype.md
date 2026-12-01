@@ -2,7 +2,7 @@
 
 Original draft v0.1 · 11 November 2026 · Local prototype
 
-**Current scope update — 27 November 2026:** Section 14 consolidates the implemented gateway, metadata-driven fields, reusable components and grids. Sections 1–13 retain historical requirements and examples; where they conflict, Section 14 supersedes them for the current prototype. This is documentation alignment, not approval of additional features.
+**Current scope update — 1 December 2026:** Sections 14–15 consolidate the implemented gateway, metadata-driven fields, reusable components, grids and file streaming. Sections 1–13 retain historical requirements and examples; where they conflict, Sections 14–15 supersede them for the current prototype. This is documentation alignment, not approval of additional features.
 
 ## 1. Purpose and overview
 
@@ -554,6 +554,8 @@ Place gateway before business API. Receive request with API code and tenant head
 | GET_CATEGORIES | GET | /api/v1/categories |
 | GET_DEPENDENT_OPTIONS | GET | /api/v1/categories/{parentCategoryId}/dependent-options |
 | GET_CONDITIONAL_FIELDS | GET | /api/v1/conditional-field-rules |
+| FILE_UPLOAD | POST | /api/v1/files/upload |
+| FILE_UPLOAD_RAW | POST | /api/v1/files/upload/raw |
 
 Client endpoint is /api/gateway/{code}; the business targets above are the seeded v1 mappings, not hardcoded frontend endpoints. FORM_SAVE uses static=true/false query; dependent options bind parentCategoryId; collection APIs use page/limit (default 50, max 100). Conditional requests use parentFieldKey and selectedValue. Existing legacy business aliases remain supported. Gateway errors include 400 invalid input, 404 absent/inactive mapping, 503 routing store failure, 502 destination/upstream/redirect failure and 504 timeout. Business validation retains 400, 404, 409, 422 and 500 as applicable. Creation returns 201 and update 200. The direct business Created result includes Location; current gateway forwards status/body/content type, not every upstream header. Problem Details requirements from Section 11 remain design guidance; gateway-specific errors do not all include an application code.
 
@@ -567,7 +569,7 @@ Current business entities: FormRecords, Categories, CategoryDependentOptions, Dy
 
 ### 14.7 Acceptance criteria for current scope
 1. Static and dynamic mode load with correct metadata, options, defaults and existing tenant data.
-2. All six frontend operations use gateway API codes; active mappings resolve by tenant/method and invalid mappings fail appropriately.
+2. All existing form operations use gateway API codes; active mappings resolve by tenant/method and invalid mappings fail appropriately.
 3. Parent changes clear stale selections; latest dependent options and conditional visibility match configured data.
 4. Conditional mandatory rules and server-side validation reject invalid input; hidden values remain stored.
 5. Reusable instances and grids render configured fields; address rows can be added, viewed, edited, cancelled and deleted independently.
@@ -578,6 +580,27 @@ Current business entities: FormRecords, Categories, CategoryDependentOptions, Dy
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation flow and [final regression plan](docs/FINAL_REGRESSION.md) for testing. Original illustrative SQL and proposed entities in earlier sections are historical, not migration instructions.
 
+## 15. File upload and stream forwarding (TR-06)
 
-## TR-06 — File stream forwarding
-The feature branch adds POST FILE_UPLOAD and FILE_UPLOAD_RAW routes via the existing tenant-specific ApiMaster lookup. The proxy forwards the original request stream and Content-Type (including boundary), with a known Content-Length when supplied; no file-format-specific parsing. The business API reads either one multipart file section or the raw octet-stream using the same incremental SHA-256 and byte-count service. Default limits: 50 MiB individual file, 51 MiB request, 120-second upload timeout; regular API timeout stays 30 seconds. Uploads do not persist files or form data. Tenant identification is not authentication. See [final regression](docs/TR-06-FINAL-REGRESSION.md) for setup, test evidence and release gate. Source implementation is committed; builds and runtime tests are pending. No merge without explicit approval.
+### 15.1 Business objective and scope
+Allow users to submit files such as Excel and CSV from the Dynamic Form page. Validate that the gateway forwards the original bytes to the configured business API. The transfer must be format-independent; no Excel or CSV parsing, import, permanent storage, file association to form records, download, or new business database table is required. Upload is independent of the main form Save action.
+
+### 15.2 User interaction
+- Place **+ Upload File** at the top-right of the Dynamic Form header in both static and dynamic modes. No permanent upload section at the bottom of the page.
+- Open a native modal with a single file picker, selected filename and size, Remove, Cancel and Upload actions. No encoding dropdown or technical gateway terminology.
+- Disable the header button while the form initializes, dependent options or conditional fields load, main Save runs, an address editor is open, or the upload modal is open. Missing mandatory form values and unsaved form changes do not block independent uploads when the form is otherwise ready.
+- Disable modal Upload when no file is selected, the selected file is empty or exceeds the default 50 MiB limit, or an upload is active. Prevent repeated concurrent submission. Main Save is guarded while the modal is open.
+- On successful upload and matching received size, close the modal and display a green **File uploaded successfully.** notification near the top-right for five seconds or until dismissed. To upload another file, reopen the modal.
+- On failed upload, keep the modal open with a red user-friendly notification and allow retry for a valid selected file. Cancel, Close or Escape closes the modal and aborts an active request. New selection clears prior errors; successful uploads do not change current form or grid values.
+- Do not expose tenant, SHA-256, correlation ID or server diagnostics in the user-facing notification. Technical response data remains available to developers in Network tools and Postman.
+
+### 15.3 Integration and validation
+The browser uses multipart form-data with one file field named file through POST FILE_UPLOAD; POST FILE_UPLOAD_RAW remains available for technical clients using application/octet-stream. ApiMaster maps tenant/code/method to the approved destination; both operations use the same proxy and generic file stream service. Preserve original request bytes, Content-Type and multipart boundary, known Content-Length, tenant and correlation headers. Calculate byte count and SHA-256 incrementally without buffering the entire file or depending on stream seekability. Return JSON validation result with success, message, tenantId, nullable fileName/contentType, fileSizeBytes, sha256 and correlationId. The default policy is 50 MiB per file, 51 MiB total request, 120 seconds upload timeout, and 30 seconds for regular requests. Backend policy is configurable; the frontend limit currently mirrors the default and must be aligned if changed. The server remains authoritative, including when request length is unknown. Reject empty/invalid multipart or additional sections (400), oversized uploads (413), unsupported media type (415), and invalid gateway routing or unavailable upstream using existing gateway status conventions. Cancellation must not produce a false success notification.
+
+### 15.4 Acceptance criteria
+1. Valid Excel and CSV transfer through both direct business API and gateway; raw and multipart uploads preserve independently verified byte count and SHA-256.
+2. Incremental forwarding begins before the client finishes transmitting; measure memory and concurrent uploads in the verification environment.
+3. Empty, oversized, malformed, cancelled and failed requests do not display success. Modal and notification states follow section 15.2.
+4. Upload routes resolve per configured tenant; inactive/unknown routes and unapproved targets are rejected. Tenant identification is not production authentication.
+5. File-only uploads do not write business form, dynamic or component data; no new migration is required. Existing TR-01–TR-05 behavior remains unchanged.
+6. Execute build, unit, HTTP, UI, SQL and regression checks and record actual evidence in the existing regression plan. The implementation and merge approval are not evidence that every test passed.

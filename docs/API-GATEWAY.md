@@ -1,6 +1,6 @@
 # Dynamic API Gateway (prototype)
 React -> Gateway (5296) -> API Master (SQL Server) -> business API (5196).
-No browser redirects. The gateway preserves GET/PUT, request body, status and content type. API codes are stable; URL mappings are tenant-specific.
+No browser redirects. The gateway preserves GET/PUT/POST and other supported methods, request body, status and content type. API codes are stable; URL mappings are tenant-specific.
 
 ## Run locally
 1. Start the existing business API using dotnet run --project api/DynamicForm.Api (applies its existing migrations).
@@ -20,8 +20,7 @@ No browser redirects. The gateway preserves GET/PUT, request body, status and co
 - Run npm run build and node --experimental-strip-types --test tests/*.test.mjs from web with compatible Node.
 
 ## Limits
-Prototype trusts X-Tenant-Id, like existing API; not production authentication. Restrict gateway and business API network access; authenticate and authorize tenant identity before production. Configure exact trusted origins and compatible API contracts. Only approved request headers and content type/status/body forwarded; business responses must not expose private URLs. Gateway buffers JSON responses; no streaming or automatic retry. SQL script is used instead of an unverified EF migration. No live v2 endpoint is supplied. Legacy option metadata supports only known categories endpoints.
+Prototype trusts X-Tenant-Id, like existing API; not production authentication. Restrict gateway and business API network access; authenticate and authorize tenant identity before production. Configure exact trusted origins and compatible API contracts. Only approved request headers and content type/status/body forwarded; business responses must not expose private URLs. Gateway streams request bodies and buffers JSON responses; no automatic retry. SQL script is used instead of an unverified EF migration. No live v2 endpoint is supplied. Legacy option metadata supports only known categories endpoints.
 
-
-## TR-06 — File stream forwarding
-The feature branch adds POST FILE_UPLOAD and FILE_UPLOAD_RAW routes via the existing tenant-specific ApiMaster lookup. The proxy forwards the original request stream and Content-Type (including boundary), with a known Content-Length when supplied; no file-format-specific parsing. The business API reads either one multipart file section or the raw octet-stream using the same incremental SHA-256 and byte-count service. Default limits: 50 MiB individual file, 51 MiB request, 120-second upload timeout; regular API timeout stays 30 seconds. Uploads do not persist files or form data. Tenant identification is not authentication. See [final regression](TR-06-FINAL-REGRESSION.md) for setup, test evidence and release gate. Source implementation is committed; builds and runtime tests are pending. No merge without explicit approval.
+## File streaming (TR-06)
+The existing gateway supports POST FILE_UPLOAD and FILE_UPLOAD_RAW, configured in ApiMaster per tenant/code/method. It forwards request streams, original content type and known content length without parsing file formats. The business API consumes one multipart file section or raw octet-stream, calculates SHA-256 and byte count incrementally, and returns validation JSON without storing files or modifying form records. Defaults: 50 MiB file, 51 MiB request, 120-second upload timeout (regular requests 30 seconds). The top-right Upload File action opens an independent modal; success closes it with a short notification, failure permits retry. See the root BRD and END_TO_END_FLOW.md for the full behavior and the existing regression plan for tests. Runtime verification is recorded separately; tenant identification is not authentication.
