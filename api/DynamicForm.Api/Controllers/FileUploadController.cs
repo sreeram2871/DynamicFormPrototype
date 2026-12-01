@@ -12,7 +12,7 @@ namespace DynamicForm.Api.Controllers;
 [ApiController]
 [Route("api/v1/files")]
 [DisableFormValueModelBinding]
-[RequestSizeLimit(FileUploadLimits.MaxRequestBytes)]
+[ServiceFilter(typeof(FileUploadRequestLimitFilter))]
 public sealed class FileUploadController(IFileStreamService streams) : ControllerBase
 {
     /// <summary>

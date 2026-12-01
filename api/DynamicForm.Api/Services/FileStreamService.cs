@@ -4,8 +4,9 @@ using DynamicForm.Api.Models;
 
 namespace DynamicForm.Api.Services;
 
-public sealed class FileStreamService : IFileStreamService
+public sealed class FileStreamService(Microsoft.Extensions.Options.IOptions<FileStreamingOptions>? options = null) : IFileStreamService
 {
+    private readonly long maxFileBytes = options?.Value.MaxFileBytes ?? FileUploadLimits.MaxFileBytes;
     private const int BufferSize = 64 * 1024;
 
     /// <summary>
@@ -31,14 +32,14 @@ public sealed class FileStreamService : IFileStreamService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 // Read at most one byte beyond the limit to distinguish exact-limit EOF.
-                int requested = (int)Math.Min(BufferSize, FileUploadLimits.MaxFileBytes - total + 1);
+                int requested = (int)Math.Min(BufferSize, maxFileBytes - total + 1);
                 int read = await stream.ReadAsync(buffer.AsMemory(0, requested), cancellationToken);
                 cancellationToken.ThrowIfCancellationRequested();
 
                 if (read == 0)
                     break;
 
-                if (read > FileUploadLimits.MaxFileBytes - total)
+                if (read > maxFileBytes - total)
                     throw new FileStreamValidationException(413, "FILE_TOO_LARGE", "The file exceeds the allowed size.");
 
                 total += read;

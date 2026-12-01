@@ -1,4 +1,5 @@
 using DynamicForm.Gateway.Data;
+using Microsoft.AspNetCore.Http.Features;
 using DynamicForm.Gateway.Services;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,7 +8,10 @@ builder.Services.AddProblemDetails();
 builder.Services.AddDbContext<GatewayDbContext>(o => o.UseSqlServer(
     builder.Configuration.GetConnectionString("DefaultConnection")));
 builder.Services.AddScoped<ApiRoutingService>();
-builder.Services.AddHttpClient<ApiProxyService>(c => c.Timeout = TimeSpan.FromSeconds(30))
+var uploadPolicy = new UploadPolicy(builder.Configuration);
+uploadPolicy.Validate();
+builder.Services.AddSingleton(uploadPolicy);
+builder.Services.AddHttpClient<ApiProxyService>(c => c.Timeout = Timeout.InfiniteTimeSpan)
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
     {
         AllowAutoRedirect = false,
@@ -23,7 +27,7 @@ app.UseExceptionHandler();
 app.UseCors();
 
 app.MapMethods("/api/gateway/{code}", new[] { "GET", "PUT", "POST", "PATCH", "DELETE" },
-    async (string code, HttpContext ctx, ApiRoutingService routes, ApiProxyService proxy) =>
+    async (string code, HttpContext ctx, ApiRoutingService routes, ApiProxyService proxy, UploadPolicy uploads) =>
 {
     var ct = ctx.RequestAborted;
     ctx.Response.Headers["Cache-Control"] = "no-store";
@@ -47,7 +51,18 @@ app.MapMethods("/api/gateway/{code}", new[] { "GET", "PUT", "POST", "PATCH", "DE
     var target = routes.BuildTarget(route, ctx.Request.Query);
     if (target.Uri is null)
         return Results.Problem(statusCode: target.Status, title: target.Error);
-    return await proxy.ForwardAsync(ctx, target.Uri, tenant, correlation);
+    var isUpload = uploads.IsUpload(code);
+    if (isUpload)
+    {
+        if (ctx.Request.ContentLength > uploads.MaxRequestBytes)
+            return Results.Problem(statusCode: 413, title: "Upload too large");
+        var sizeFeature = ctx.Features.Get<IHttpMaxRequestBodySizeFeature>();
+        if (sizeFeature is null || sizeFeature.IsReadOnly)
+            return Results.Problem(statusCode: 500, title: "Upload request limit unavailable");
+        sizeFeature.MaxRequestBodySize = uploads.MaxRequestBytes;
+    }
+    return await proxy.ForwardAsync(ctx, target.Uri, tenant, correlation,
+        TimeSpan.FromSeconds(isUpload ? uploads.TimeoutSeconds : 30));
 });
 
 app.Run();
