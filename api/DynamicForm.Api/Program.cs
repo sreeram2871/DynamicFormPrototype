@@ -1,5 +1,6 @@
 using DynamicForm.Api.Data;
 using DynamicForm.Api.Middleware;
+using DynamicForm.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -8,6 +9,7 @@ const string DevCorsPolicy = "ReactDevOrigin";
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
+builder.Services.AddScoped<IFileStreamService, FileStreamService>();
 builder.Services.AddProblemDetails();
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
