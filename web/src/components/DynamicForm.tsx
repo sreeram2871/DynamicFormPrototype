@@ -20,6 +20,8 @@ interface DynamicFormProps {
   fieldErrors: FieldErrors
   isStatic: boolean
   saving: boolean
+  uploadOpen: boolean
+  onEditorOpenChange: (open: boolean) => void
   loadingDependencies: boolean
   loadingDependentOptions: boolean
   onChange: (key: string, value: string) => void
@@ -47,6 +49,8 @@ export function DynamicForm({
   fieldErrors,
   isStatic,
   saving,
+  uploadOpen,
+  onEditorOpenChange,
   loadingDependencies,
   loadingDependentOptions,
   onChange,
@@ -65,10 +69,11 @@ export function DynamicForm({
    * the main form, so its submit action cannot accidentally persist the record.
    */
   function openEditor(gridKey: string, rowId?: string) {
-    if (saving || editor) return
+    if (saving || editor || uploadOpen) return
     const original = rowId ? gridValues[gridKey]?.find(row => row.rowId === rowId) : undefined
     if (rowId && !original) return
     setEditor({ gridKey, original })
+    onEditorOpenChange(true)
   }
 
   return (
@@ -77,7 +82,7 @@ export function DynamicForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        if (!editor) onSubmit()
+        if (!editor && !uploadOpen) onSubmit()
       }}
     >
       <ValidationAlert errors={fieldErrors} />
@@ -120,7 +125,7 @@ export function DynamicForm({
 
       <button
         type="submit"
-        disabled={saving || loadingDependencies || loadingDependentOptions || !!editor}
+        disabled={saving || loadingDependencies || loadingDependentOptions || !!editor || uploadOpen}
         aria-busy={saving || loadingDependencies || loadingDependentOptions}
       >
         {saving
@@ -131,9 +136,10 @@ export function DynamicForm({
       </button>
     </form>
     {editor && editorGrid && <ComponentPopup grid={editorGrid} original={editor.original}
-      onCancel={() => setEditor(null)} onSave={row => {
+      onCancel={() => { setEditor(null); onEditorOpenChange(false) }} onSave={row => {
         onSaveGridRow(editor.gridKey, row, !!editor.original)
         setEditor(null)
+        onEditorOpenChange(false)
       }} />}
     </>
   )
