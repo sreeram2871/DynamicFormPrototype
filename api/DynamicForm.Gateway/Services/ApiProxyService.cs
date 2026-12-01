@@ -4,6 +4,7 @@ public sealed class ApiProxyService(HttpClient client, ILogger<ApiProxyService> 
 {
     public async Task<IResult> ForwardAsync(HttpContext ctx, Uri target, int tenant, string correlation, TimeSpan timeout)
     {
+        var started = System.Diagnostics.Stopwatch.StartNew();
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
         deadline.CancelAfter(timeout);
         var cancellationToken = deadline.Token;
@@ -22,17 +23,20 @@ public sealed class ApiProxyService(HttpClient client, ILogger<ApiProxyService> 
         }
         try
         {
+            logger.LogInformation("Forwarding gateway request {Correlation} tenant {Tenant} method {Method} declared bytes {Length}",
+                correlation, tenant, ctx.Request.Method, ctx.Request.ContentLength);
             using var response = await client.SendAsync(request, cancellationToken);
             var status = (int)response.StatusCode;
             if (status >= 300 && status < 400)
                 return Results.Problem(statusCode: 502, title: "Unexpected upstream redirect");
-            logger.LogInformation("Gateway request {Correlation} tenant {Tenant} status {Status}", correlation, tenant, status);
+            logger.LogInformation("Gateway request {Correlation} tenant {Tenant} status {Status} elapsed ms {Elapsed}", correlation, tenant, status, started.ElapsedMilliseconds);
             // Buffer before returning so upstream failures never produce a partial success response.
             var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
             return new UpstreamResult(status, response.Content.Headers.ContentType?.ToString(), body);
         }
         catch (OperationCanceledException) when (!ctx.RequestAborted.IsCancellationRequested)
         {
+            logger.LogWarning("Gateway timeout {Correlation} tenant {Tenant}", correlation, tenant);
             return Results.Problem(statusCode: 504, title: "Business API timed out");
         }
         catch (BadHttpRequestException ex) when (ex.StatusCode is 400 or 413)

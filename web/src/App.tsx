@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
+import { FileUploadDemo } from './components/FileUploadDemo'
 import { componentRegistry } from './components/componentRegistry'
 import { resolveFormMetadata } from './componentMetadata'
 import { buildInitialValues, toSavePayload } from './formValues'
@@ -399,6 +400,7 @@ function App() {
           {notice.text}
         </p>
       )}
+      <FileUploadDemo />
     </main>
   )
 }

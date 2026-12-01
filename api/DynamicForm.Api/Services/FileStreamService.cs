@@ -4,7 +4,7 @@ using DynamicForm.Api.Models;
 
 namespace DynamicForm.Api.Services;
 
-public sealed class FileStreamService(Microsoft.Extensions.Options.IOptions<FileStreamingOptions>? options = null) : IFileStreamService
+public sealed class FileStreamService(Microsoft.Extensions.Options.IOptions<FileStreamingOptions>? options = null, ILogger<FileStreamService>? logger = null) : IFileStreamService
 {
     private readonly long maxFileBytes = options?.Value.MaxFileBytes ?? FileUploadLimits.MaxFileBytes;
     private const int BufferSize = 64 * 1024;
@@ -23,6 +23,7 @@ public sealed class FileStreamService(Microsoft.Extensions.Options.IOptions<File
             throw new ArgumentException("The stream must be readable.", nameof(stream));
 
         cancellationToken.ThrowIfCancellationRequested();
+        var started = System.Diagnostics.Stopwatch.StartNew();
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
         try
@@ -50,7 +51,9 @@ public sealed class FileStreamService(Microsoft.Extensions.Options.IOptions<File
                 throw new FileStreamValidationException(400, "EMPTY_FILE", "The file must not be empty.");
 
             cancellationToken.ThrowIfCancellationRequested();
-            return new FileStreamResult(total, Convert.ToHexString(hash.GetHashAndReset()));
+            var result = new FileStreamResult(total, Convert.ToHexString(hash.GetHashAndReset()));
+            logger?.LogInformation("File stream consumed: {Bytes} bytes in {Elapsed} ms", total, started.ElapsedMilliseconds);
+            return result;
         }
         finally
         {

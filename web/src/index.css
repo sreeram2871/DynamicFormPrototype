@@ -222,3 +222,7 @@ main { max-width: 900px; }
 .popup-header h2 { margin: 0; font-size: 1.25rem; text-transform: capitalize; }
 .popup-header button, .popup-actions button[type='button'] { font: inherit; padding: .5rem .8rem; cursor: pointer; }
 .popup-actions { justify-content: flex-end; flex-wrap: wrap; }
+
+.file-upload-demo { border-top: 1px solid #ddd; margin-top: 2rem; padding-top: 1rem; }
+.file-upload-demo summary { font-weight: 600; cursor: pointer; }
+.upload-hash { overflow-wrap: anywhere; margin-left: 0; font-family: monospace; }

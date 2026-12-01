@@ -1,3 +1,4 @@
+import type { FileUploadResult, UploadMode } from '../types/fileUpload'
 import type {
   ApiConfiguration,
   FieldOption,
@@ -16,7 +17,8 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
   const headers = { ...(init?.headers ?? {}), 'X-Tenant-Id': TENANT_ID }
   try {
     return await fetch(`${API_BASE_URL}${path}`, { ...init, headers, redirect: 'error' })
-  } catch {
+  } catch (error) {
+    if (init?.signal?.aborted) throw error
     throw new Error('Cannot reach the server. Check that the API is running and try again.')
   }
 }
@@ -221,4 +223,20 @@ async function readApiError(response: Response, fallback: string): Promise<ApiEr
   } catch {
     return new ApiError(fallback + ' (HTTP ' + response.status + ').', response.status, {})
   }
+}
+
+/** Uploads one opaque file through the existing tenant-aware gateway transport. */
+export async function uploadFile(file: File, mode: UploadMode, signal: AbortSignal): Promise<FileUploadResult> {
+  const body = mode === 'multipart' ? new FormData() : file
+  if (body instanceof FormData) body.append('file', file)
+  return requestJson<FileUploadResult>(
+    mode === 'multipart' ? '/api/gateway/FILE_UPLOAD' : '/api/gateway/FILE_UPLOAD_RAW',
+    'File upload failed.',
+    {
+      method: 'POST',
+      body,
+      signal,
+      ...(mode === 'raw' ? { headers: { 'Content-Type': 'application/octet-stream' } } : {}),
+    },
+  )
 }
