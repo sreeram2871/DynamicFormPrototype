@@ -227,6 +227,23 @@ namespace DynamicForm.Api.Data.Migrations
                     b.ToTable("DynamicFieldValues");
                 });
 
+            modelBuilder.Entity("DynamicForm.Api.Models.FormAttachment", b =>
+                {
+                    b.Property<int>("Id").ValueGeneratedOnAdd().HasColumnType("int");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+                    b.Property<int>("TenantId").HasColumnType("int");
+                    b.Property<int>("FormRecordId").HasColumnType("int");
+                    b.Property<string>("OriginalFileName").IsRequired().HasMaxLength(255).HasColumnType("nvarchar(255)");
+                    b.Property<string>("RelativePath").IsRequired().HasMaxLength(500).HasColumnType("nvarchar(500)");
+                    b.Property<string>("ContentType").IsRequired().HasMaxLength(150).HasColumnType("nvarchar(150)");
+                    b.Property<long>("FileSizeBytes").HasColumnType("bigint");
+                    b.Property<string>("Sha256").IsRequired().HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<DateTime>("CreatedAt").HasColumnType("datetime2");
+                    b.HasKey("Id");
+                    b.HasIndex("TenantId", "FormRecordId");
+                    b.ToTable("FormAttachments");
+                });
+
             modelBuilder.Entity("DynamicForm.Api.Models.FormComponentValue", b =>
                 {
                     b.Property<int>("Id")
@@ -327,6 +344,15 @@ namespace DynamicForm.Api.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("DynamicForm.Api.Models.FormAttachment", b =>
+                {
+                    b.HasOne("DynamicForm.Api.Models.FormRecord", null)
+                        .WithMany("Attachments")
+                        .HasForeignKey("TenantId", "FormRecordId")
+                        .HasPrincipalKey("TenantId", "Id")
+                        .OnDelete(DeleteBehavior.Cascade).IsRequired();
+                });
+
             modelBuilder.Entity("DynamicForm.Api.Models.FormComponentValue", b =>
                 {
                     b.HasOne("DynamicForm.Api.Models.FormRecord", null)
@@ -359,6 +385,7 @@ namespace DynamicForm.Api.Data.Migrations
 
             modelBuilder.Entity("DynamicForm.Api.Models.FormRecord", b =>
                 {
+                    b.Navigation("Attachments");
                     b.Navigation("ComponentValues");
                     b.Navigation("DynamicFieldValues");
                 });

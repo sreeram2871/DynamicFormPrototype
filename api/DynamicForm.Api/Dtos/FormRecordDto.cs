@@ -11,4 +11,7 @@ public sealed record FormRecordDto(
     string Priority,
     List<DynamicFieldDto> DynamicFields,
     List<ComponentValueDto> Components,
-    List<GridValueDto> Grids);
+    List<GridValueDto> Grids)
+{
+    public List<FormAttachmentDto> Attachments { get; init; } = [];
+}
