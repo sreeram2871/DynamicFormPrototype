@@ -108,7 +108,7 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
   return <>
     <header className="form-header">
       <h1>Dynamic Form</h1>
-      <button type="button" className="file-upload-button" disabled={disabled || open || count >= MAX_ATTACHMENTS}
+      <button type="button" className="file-upload-button" aria-haspopup="dialog" disabled={disabled || open || count >= MAX_ATTACHMENTS}
         onClick={() => { setReplacement(null); setError(''); onOpenChange(true) }}>+ Upload File</button>
     </header>
     <section aria-label="Attachments">
@@ -139,7 +139,7 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
       {error && !open && <p className="notice error" role="alert">{error}</p>}
       {busy && <p role="status">Retrieving attachment…</p>}
     </section>
-    {open && <dialog ref={dialog} className="component-popup file-upload-popup" onCancel={e => { e.preventDefault(); closePicker() }}>
+    {open && <dialog ref={dialog} className="component-popup file-upload-popup" aria-label="Select attachments" onCancel={e => { e.preventDefault(); closePicker() }}>
       <form onSubmit={e => { e.preventDefault(); selectFiles(Array.from(picker.current?.files ?? [])) }}>
         <h2>{replacement ? 'Change attachment' : 'Select attachments'}</h2>
         <label htmlFor="attachment-picker">Choose files (50 MiB each)</label>

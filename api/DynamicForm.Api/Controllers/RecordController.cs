@@ -85,12 +85,28 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             using var submission = await reader.ReadAsync(Request, HttpContext.GetTenantId(), cancellationToken);
             if (!TryValidateModel(submission.Payload))
                 return ValidationProblem(ModelState);
-            return await SaveCoreAsync(submission.Payload, isStatic, submission, cancellationToken);
+            // Serialize combined saves to keep attachment counts and ownership consistent.
+            // Stage first, then begin the transaction; never hold locks during upload.
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+            var result = await SaveCoreAsync(submission.Payload, isStatic, submission, cancellationToken);
+            if (result.Result is not ObjectResult { StatusCode: 200 or 201 })
+                return result; // transaction disposal rolls back; submission disposal cleans new files.
+            submission.MarkDatabaseAttempted();
+            await transaction.CommitAsync(cancellationToken);
+            submission.Complete();
+            return result;
         }
         catch (FileStreamValidationException ex) { return Problem(statusCode: ex.StatusCode, title: ex.Message); }
         catch (BadHttpRequestException ex) when (ex.StatusCode is 400 or 413) { return Problem(statusCode: ex.StatusCode, title: "Invalid request"); }
         catch (InvalidDataException ex) { return Problem(statusCode: 400, title: ex.Message); }
         catch (JsonException) { return Problem(statusCode: 400, title: "Invalid JSON payload"); }
+        catch (AttachmentStorageException ex)
+        {
+            logger.LogError(ex, "Attachment storage failure for tenant {TenantId}", HttpContext.GetTenantId());
+            return Problem(statusCode: 500, title: "Attachment storage failed");
+        }
+        catch (DbUpdateConcurrencyException) { return Problem(statusCode: 409, title: "Record changed; reload before retrying"); }
+        catch (IOException) when (!cancellationToken.IsCancellationRequested) { return Problem(statusCode: 400, title: "Incomplete multipart request"); }
     }
 
     private async Task<ActionResult<FormRecordDto>> SaveCoreAsync(
@@ -283,9 +299,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         ComponentPersistence.Apply(record, dto.Components, db);
         GridPersistence.Apply(record, dto.Grids, db);
         submission?.Apply(record, db);
-        submission?.MarkDatabaseAttempted();
         await db.SaveChangesAsync(cancellationToken);
-        submission?.Complete();
         logger.LogInformation(
             "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",
             record.Id, tenantId, isStatic ? "static" : "dynamic");

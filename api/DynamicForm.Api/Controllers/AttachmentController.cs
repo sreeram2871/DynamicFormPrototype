@@ -24,6 +24,7 @@ public sealed class AttachmentController(AppDbContext db, LocalFileStorageServic
         try { stream = storage.OpenRead(attachment.RelativePath); }
         catch (FileNotFoundException) { return NotFound(); }
         catch (DirectoryNotFoundException) { return NotFound(); }
+        catch (InvalidDataException) { return NotFound(); }
         Response.Headers["X-Content-Type-Options"] = "nosniff";
         Response.Headers["Cache-Control"] = "no-store";
         var inline = attachment.ContentType is "application/pdf" or "image/png" or "image/jpeg" or "text/plain";

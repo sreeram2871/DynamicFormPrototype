@@ -44,7 +44,12 @@ public sealed class AttachmentSubmission(LocalFileStorageService storage) : IDis
     }
     public void Dispose()
     {
-        if (committed || databaseAttempted) return;
+        if (committed) return;
+        if (databaseAttempted)
+        {
+            storage.ReportUncertainCommit(Files.Values.Select(f => f.RelativePath));
+            return;
+        }
         foreach (var file in Files.Values) storage.Delete(file.RelativePath);
     }
 }
