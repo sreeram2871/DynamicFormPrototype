@@ -73,7 +73,7 @@ public sealed class LocalFileStorageService(IWebHostEnvironment environment, ICo
     {
         var bytes = new byte[8];
         await using var file = System.IO.File.OpenRead(path);
-        var length = await file.ReadAtLeastAsync(bytes, bytes.Length, throwIfEndOfStream: false, cancellationToken: ct);
+        var length = await file.ReadAtLeastAsync(bytes, bytes.Length, false, ct);
         var ext = Path.GetExtension(name).ToLowerInvariant();
         if (ext == ".pdf" && length >= 5 && bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)) return "application/pdf";
         if (ext == ".png" && length >= 8 && bytes.AsSpan().SequenceEqual(new byte[] {137,80,78,71,13,10,26,10})) return "image/png";
