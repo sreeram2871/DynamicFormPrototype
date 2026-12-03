@@ -54,15 +54,17 @@ app.MapMethods("/api/gateway/{code}", new[] { "GET", "PUT", "POST", "PATCH", "DE
     var isUpload = uploads.IsUpload(code);
     if (isUpload)
     {
-        if (ctx.Request.ContentLength > uploads.MaxRequestBytes)
+        if (ctx.Request.ContentLength > uploads.LimitFor(code))
             return Results.Problem(statusCode: 413, title: "Upload too large");
         var sizeFeature = ctx.Features.Get<IHttpMaxRequestBodySizeFeature>();
         if (sizeFeature is null || sizeFeature.IsReadOnly)
             return Results.Problem(statusCode: 500, title: "Upload request limit unavailable");
-        sizeFeature.MaxRequestBodySize = uploads.MaxRequestBytes;
+        sizeFeature.MaxRequestBodySize = uploads.LimitFor(code);
     }
+    if (code is "FILE_VIEW" or "FILE_DOWNLOAD")
+        return proxy.StreamFile(target.Uri, tenant, correlation, TimeSpan.FromSeconds(300));
     return await proxy.ForwardAsync(ctx, target.Uri, tenant, correlation,
-        TimeSpan.FromSeconds(isUpload ? uploads.TimeoutSeconds : 30));
+        TimeSpan.FromSeconds(isUpload ? uploads.TimeoutFor(code) : 30));
 });
 
 app.Run();
