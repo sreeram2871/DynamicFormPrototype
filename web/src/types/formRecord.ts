@@ -1,3 +1,4 @@
+import type { SavedAttachment } from './attachment'
 import type { GridRecord } from './gridRecord'
 
 export interface DynamicFieldValue {
@@ -23,6 +24,7 @@ export interface FormRecord {
   dynamicFields: DynamicFieldValue[]
   components?: ComponentValue[]
   grids?: GridRecord[]
+  attachments?: SavedAttachment[]
 }
 
 export interface SaveDynamicField {

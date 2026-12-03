@@ -1,3 +1,4 @@
+import type { AttachmentChanges, PendingAttachment } from '../types/attachment'
 import type { FileUploadResult, UploadMode } from '../types/fileUpload'
 import type {
   ApiConfiguration,
@@ -239,4 +240,22 @@ export async function uploadFile(file: File, mode: UploadMode, signal: AbortSign
       ...(mode === 'raw' ? { headers: { 'Content-Type': 'application/octet-stream' } } : {}),
     },
   )
+}
+
+/** Sends form values and new file bytes in one tenant-aware request. */
+export async function saveRecordWithFiles(payload: SaveRecordPayload, changes: AttachmentChanges,
+  files: PendingAttachment[], isStatic: boolean): Promise<FormRecord> {
+  const body = new FormData()
+  body.append('payload', JSON.stringify(payload))
+  body.append('attachmentChanges', JSON.stringify(changes))
+  for (const item of files) body.append(`files[${item.clientId}]`, item.file, item.file.name)
+  return requestJson<FormRecord>(`/api/gateway/FORM_SAVE_WITH_FILES?static=${isStatic}`,
+    'Saving form and attachments failed.', { method: 'PUT', body })
+}
+
+/** Retrieves a saved attachment through the existing tenant-aware transport. */
+export async function getAttachmentFile(id: number, download: boolean, signal?: AbortSignal): Promise<Blob> {
+  const response = await request(`/api/gateway/${download ? 'FILE_DOWNLOAD' : 'FILE_VIEW'}?attachmentId=${id}`, { signal })
+  if (!response.ok) throw await readApiError(response, 'Unable to retrieve attachment.')
+  return response.blob()
 }
