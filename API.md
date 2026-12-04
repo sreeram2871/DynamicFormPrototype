@@ -13,8 +13,11 @@ Default local origins: gateway http://localhost:5296; business API http://localh
 | PUT | /api/gateway/FORM_SAVE | /api/v1/form-records/current | Create/update form |
 | POST | /api/gateway/FILE_UPLOAD | /api/v1/files/upload | One multipart file |
 | POST | /api/gateway/FILE_UPLOAD_RAW | /api/v1/files/upload/raw | Raw binary |
+| PUT | /api/gateway/FORM_SAVE_WITH_FILES | /api/v1/form-records/current/with-files | Combined form and attachments |
+| GET | /api/gateway/FILE_VIEW | /api/v1/attachments/view | Preview retrieval |
+| GET | /api/gateway/FILE_DOWNLOAD | /api/v1/attachments/download | File download |
 
-Gateway binds parentCategoryId to the business path, permits page/limit on collection APIs and parentFieldKey/selectedValue on conditional lookup. FORM_SAVE permits static=true/false. Collection default page size 50, maximum 100; client requests 100. Upload routes require no query parameters. Direct business API retains legacy aliases and tenant query fallback; gateway requires tenant header. See [routing source](api/DynamicForm.Gateway/Services/ApiRoutingService.cs).
+Gateway binds parentCategoryId to the business path, permits page/limit on collection APIs and parentFieldKey/selectedValue on conditional lookup. FORM_SAVE and FORM_SAVE_WITH_FILES permit static=true/false; FILE_VIEW and FILE_DOWNLOAD accept attachmentId. Collection default page size 50, maximum 100; client requests 100. Upload routes require no query parameters. Direct business API retains legacy aliases and tenant query fallback; gateway requires tenant header. See [routing source](api/DynamicForm.Gateway/Services/ApiRoutingService.cs).
 
 ## Examples (PowerShell)
 ```powershell
@@ -27,13 +30,28 @@ curl.exe -i -H "X-Tenant-Id: 2" "http://localhost:5296/api/gateway/GET_FORM_RECO
 ```
 Config returns fields, controllingFields, componentDefinitions and tenant metadata. List calls return paginated items. Save payload includes name, category/categoryId, categoryDependentOptionId, studentStatus, priority, dynamicFields, components and grids. Grid payload contains gridKey and rows with rowId, componentKey and values. Use actual active IDs and applicable required fields. Creation 201, update 200; read may return 404 if no record. Full sample in [END_TO_END_FLOW.md](END_TO_END_FLOW.md), Section 8.
 
-## File uploads
+## Independent file uploads (TR-06)
 ```powershell
 curl.exe -i -H "X-Tenant-Id: 2" -F "file=@Employees.xlsx" http://localhost:5296/api/gateway/FILE_UPLOAD
 curl.exe -i -H "X-Tenant-Id: 2" -H "Content-Type: application/octet-stream" --data-binary "@Employees.csv" http://localhost:5296/api/gateway/FILE_UPLOAD_RAW
 Get-FileHash Employees.xlsx -Algorithm SHA256
 ```
 Postman multipart: Body > form-data, key file, type File. Let the client generate Content-Type and boundary. Raw mode sends file bytes, not JSON/base64. Both return 200 JSON with success, message, tenantId, fileName (null for raw), contentType, fileSizeBytes, sha256 (uppercase), correlationId. Hash only file bytes. Compare with independent original hash and byte count. No storage or semantic parsing. Defaults: 50 MiB file, 51 MiB total request, 120 s upload timeout; ordinary API timeout 30 s.
+
+## Combined submission and retrieval (TR-07)
+The main UI sends PUT /api/gateway/FORM_SAVE_WITH_FILES?static=true (or false), even with no attachments. Multipart sections must be ordered: payload (existing SaveRecordDto JSON), attachmentChanges (JSON with add, replace, remove), then files[clientId] for each added/replacement file. Existing files are not retransmitted. Browser generates the boundary. GET_FORM_RECORD returns attachment metadata (id, fileName, fileSizeBytes, contentType), never physical paths. FORM_SAVE JSON remains supported and preserves attachments.
+
+Postman: PUT FORM_SAVE_WITH_FILES?static=false with X-Tenant-Id; Body > form-data; payload and attachmentChanges as Text first, then files[local-1] as File. Example operations:
+
+```json
+{"add":["local-1"],"replace":[],"remove":[]}
+```
+Replacement: {"add":[],"replace":[{"attachmentId":101,"clientId":"local-2"}],"remove":[]}; removal: {"add":[],"replace":[],"remove":[101]}. Use actual tenant-owned IDs. Include a valid complete form payload even when only attachments change.
+
+```powershell
+curl.exe -f -H "X-Tenant-Id: 2" "http://localhost:5296/api/gateway/FILE_DOWNLOAD?attachmentId=101" -o sample.pdf
+```
+TR-07 defaults: 50 MiB per file, five attachments per record, 252 MiB combined request, 512 KiB per JSON metadata section, 300 seconds gateway combined-upload and retrieval timeout. The gateway combined limits are configurable under FileStorage; business size limits are constants. TR-06 limits remain separate. Retrieval forwards Content-Type, Content-Disposition and Content-Length; missing or other-tenant file returns 404. Tenant headers are filtering/routing, not authentication. No malware scanning, durable idempotency or automatic orphan reconciliation is implemented. Database and filesystem are not a distributed atomic transaction; uncertain commit outcomes require reconciliation. Browser preview/download buffers a Blob even though the gateway streams the response. Browser PDF support varies.
 
 ## Routing and errors
 Program validates uppercase API code and positive tenant, then ResolveAsync finds an active tenant/code/method mapping. BuildTarget validates allowed origin, parameters and destination. ForwardAsync forwards original method, tenant, correlation, body stream, Content-Type and known Content-Length; redirects are disabled. Gateway relays status, content type and body, not all upstream headers. It generates X-Correlation-ID and Cache-Control:no-store.

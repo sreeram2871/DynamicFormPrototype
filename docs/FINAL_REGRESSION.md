@@ -1,12 +1,12 @@
-# Final regression plan — TR-01 through TR-06
+# Final regression plan — TR-01 through TR-07
 
 Use a clean updated master and isolated verification SQL Server database. Record commit, .NET/Node versions, configuration, tenant fixtures and results. Do not run seed scripts or migrations against shared data unintentionally. Existing startup runs pending migrations; use equivalent database state for baseline and current comparisons.
 
 ## Stage A — build and automated checks
-A01 business API build; A02 gateway build; A03 npm ci (if needed) and npm run build; A04 npm run lint; A05 node --test tests/*.test.mjs. Existing six Node test files contain 29 declared test cases; actual pass count must come from execution. Record warnings/errors and do not silently fix them in this phase.
+A01 business API build; A02 gateway build; A03 npm ci (if needed) and npm run build; A04 npm run lint; A05 node --test tests/*.test.mjs. The frontend suite includes attachment.test.mjs; actual pass count must come from execution. Record warnings/errors and do not silently fix them in this phase.
 
 ## Stage B — database and gateway
-B01 verify migration history and model schema on isolated DB; B02 inspect API Master eight standard codes per test tenant and allowed origin; B03 valid config request; B04 missing/invalid tenant; B05 invalid/unknown/inactive API code; B06 invalid path/query parameter; B07 upstream unavailable/timeout/redirect with controlled fixture; B08 correlation and no-store, status/body forwarding; B09 verify tenant isolation using two configured tenants. Restore any temporary fixture changes.
+B01 verify migration history and model schema on isolated DB; B02 inspect API Master eleven standard codes per test tenant and allowed origin; B03 valid config request; B04 missing/invalid tenant; B05 invalid/unknown/inactive API code; B06 invalid path/query parameter; B07 upstream unavailable/timeout/redirect with controlled fixture; B08 correlation and no-store, status/body forwarding; B09 verify tenant isolation using two configured tenants. Restore any temporary fixture changes.
 
 ## Stage C — business API and frontend
 C01 static load and save; C02 dynamic load and save; C03 category cascade Finance/Operations and reset child; C04 priority and category conditional visibility; C05 student Yes/No and designation Architect/Developer/Other required overrides; C06 hidden dynamic value retention after save/reload; C07 invalid required fields and exact checkbox true; C08 invalid category/child and nonapplicable/invalid dynamic option; C09 conflicting rule fixture; C10 grid required and child mandatory validation; C11 Add/Edit/Cancel/Escape/View/Delete confirmation; C12 stable row ID/order and save/reload, no DB write before main save; C13 optional standalone component isolation and API-backed child fixtures; C14 duplicate/cross-grid IDs and 100 row cap via controlled fixture; C15 rapid parent changes and stale responses; C16 network errors, retry and save guards; C17 server validation mapping and focus; C18 missing record/new 201 and existing 200; C19 mobile layout and keyboard focus; C20 legacy direct route aliases.
@@ -136,5 +136,29 @@ Expected duplicates zero. Capture snapshots before/after popup and uploads; no w
 All applicable cases actually executed; record failures and fixes, rerun affected tests and full regression. No claims of pass from source review. No production authentication or malware validation is included. Upload service validates transport integrity, not Excel/CSV semantic validity. Explicit merge approval does not certify test results.
 
 
-### Current header modal UI retest
+### Historical TR-06 header modal UI retest (superseded by TR-07 UI)
+The following is retained as historical context; run standalone TR-06 HTTP tests and current TR-07 UI checks instead.
 Verify top-right button, absence of bottom section, native modal and keyboard focus, header disabled during loading/save/dependency/address editor/modal, main Save blocked while modal open, independent upload with blank or unsaved form fields, no selection/empty/oversized disabled locally, valid Excel/CSV, remove, duplicate click prevention, cancel before/during upload, retry on server failure, green five-second dismissible success notification and modal closes, no technical diagnostics in UI, next upload reopens modal, narrow screens and existing form/grid save and reload. Raw and backend 413 are tested through Postman/cURL. Do not treat client-side rejection as proof of server behavior.
+
+
+## TR-07 regression additions
+Run the attachment frontend and storage unit tests and opt-in live integration test using Setup.md. Use synthetic files and isolated seeded tenants.
+
+| Check | Expected |
+|---|---|
+| Select / cancel / change pending | Local only; no file submission |
+| Empty, oversized, sixth file | Add to form disabled / validation |
+| Invalid mandatory field | No combined save |
+| Valid save with or without files | One multipart PUT; 200/201 |
+| SQL migration and ApiMaster | New table and three active routes |
+| Disk and SHA-256 | Correct tenant/record metadata and original bytes |
+| Reload and repeat save | Metadata restored; no duplicates |
+| PDF/JPEG/PNG/TXT View | Preview; no automatic download on failure |
+| Unsupported View | Disabled; explicit Download works |
+| Replace/remove before save and after save | Prior bytes retained until commit; obsolete files cleaned after commit |
+| Wrong tenant ID, malformed metadata, missing file | Rejected without unauthorized writes |
+| Interrupted save, storage/database failure, uncertain commit | No false success; inspect staging/logs and reconcile |
+| Compact panel, collapse, keyboard actions | Functional, accessible UI |
+| Legacy FORM_SAVE, FILE_UPLOAD, FILE_UPLOAD_RAW | Existing contracts retained |
+
+Full regression status is not certified by PR #30 or this documentation. Record observed results for each test. Tenant headers are filtering/routing, not authentication. No malware scanning, durable idempotency or automatic orphan reconciliation is implemented. Database and filesystem are not a distributed atomic transaction; uncertain commit outcomes require reconciliation. Browser preview/download buffers a Blob even though the gateway streams the response. Browser PDF support varies.

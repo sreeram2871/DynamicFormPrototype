@@ -2,7 +2,7 @@
 
 Original draft v0.1 · 11 November 2026 · Local prototype
 
-**Current scope update — 1 December 2026:** Sections 14–15 consolidate the implemented gateway, metadata-driven fields, reusable components, grids and file streaming. Sections 1–13 retain historical requirements and examples; where they conflict, Sections 14–15 supersede them for the current prototype. This is documentation alignment, not approval of additional features.
+**Current scope update — 4 December 2026:** Sections 14–16 consolidate the implemented gateway, metadata-driven fields, reusable components, grids and file streaming. Sections 1–13 retain historical requirements and examples; where they conflict, Sections 14–16 supersede them for the current prototype. This is documentation alignment, not approval of additional features.
 
 ## 1. Purpose and overview
 
@@ -556,6 +556,9 @@ Place gateway before business API. Receive request with API code and tenant head
 | GET_CONDITIONAL_FIELDS | GET | /api/v1/conditional-field-rules |
 | FILE_UPLOAD | POST | /api/v1/files/upload |
 | FILE_UPLOAD_RAW | POST | /api/v1/files/upload/raw |
+| FORM_SAVE_WITH_FILES | PUT | /api/v1/form-records/current/with-files |
+| FILE_VIEW | GET | /api/v1/attachments/view |
+| FILE_DOWNLOAD | GET | /api/v1/attachments/download |
 
 Client endpoint is /api/gateway/{code}; the business targets above are the seeded v1 mappings, not hardcoded frontend endpoints. FORM_SAVE uses static=true/false query; dependent options bind parentCategoryId; collection APIs use page/limit (default 50, max 100). Conditional requests use parentFieldKey and selectedValue. Existing legacy business aliases remain supported. Gateway errors include 400 invalid input, 404 absent/inactive mapping, 503 routing store failure, 502 destination/upstream/redirect failure and 504 timeout. Business validation retains 400, 404, 409, 422 and 500 as applicable. Creation returns 201 and update 200. The direct business Created result includes Location; current gateway forwards status/body/content type, not every upstream header. Problem Details requirements from Section 11 remain design guidance; gateway-specific errors do not all include an application code.
 
@@ -565,7 +568,7 @@ Define reusable child metadata once and refer to it by componentKey. Standalone 
 The user can Add, View, Edit and Delete rows. Add/Edit uses isolated modal draft; invalid draft blocks local save, Cancel/Escape discards changes, delete requires confirmation. Row IDs remain stable when editing; rows retain order and independent ownership. Grid editor saves locally only. Main form save validates all applicable fields and grids, persists changes together, and reload restores rows. API-backed grid labels are display-only and must not replace saved IDs. Required grids cannot be saved empty.
 
 ### 14.6 Data model and persistence
-Current business entities: FormRecords, Categories, CategoryDependentOptions, DynamicFieldDefinitions, DynamicFieldDependencies, DynamicFieldValues and FormComponentValues. ApiMaster stores routing mappings with unique tenant/code/method. FormRecords has one record per tenant, not a fixed global ID. FormComponentValues uses tenant/record ownership, ComponentKey, InstanceKey, optional GridKey, DisplayOrder and valid ValuesJson; standalone GridKey null. Maintain tenant consistency and stable identifiers. Submitted grid collections replace their rows; omitted grids preserve existing rows subject to validation. Existing historical child keys are retained when merging values for the same component definition. Main save uses one EF SaveChangesAsync after validation and mapping. No new migrations or schema changes are specified by this documentation update.
+Current business entities: FormRecords, Categories, CategoryDependentOptions, DynamicFieldDefinitions, DynamicFieldDependencies, DynamicFieldValues, FormComponentValues and FormAttachments (TR-07). ApiMaster stores routing mappings with unique tenant/code/method. FormRecords has one record per tenant, not a fixed global ID. FormComponentValues uses tenant/record ownership, ComponentKey, InstanceKey, optional GridKey, DisplayOrder and valid ValuesJson; standalone GridKey null. Maintain tenant consistency and stable identifiers. Submitted grid collections replace their rows; omitted grids preserve existing rows subject to validation. Existing historical child keys are retained when merging values for the same component definition. Main save uses one EF SaveChangesAsync after validation and mapping. No new migrations or schema changes are specified by this documentation update.
 
 ### 14.7 Acceptance criteria for current scope
 1. Static and dynamic mode load with correct metadata, options, defaults and existing tenant data.
@@ -580,7 +583,9 @@ Current business entities: FormRecords, Categories, CategoryDependentOptions, Dy
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for implementation flow and [final regression plan](docs/FINAL_REGRESSION.md) for testing. Original illustrative SQL and proposed entities in earlier sections are historical, not migration instructions.
 
-## 15. File upload and stream forwarding (TR-06)
+## 15. File upload and stream forwarding (TR-06; historical UI, retained APIs)
+
+Section 16 supersedes the independent main-form upload UI below. TR-06 technical endpoints remain supported.
 
 ### 15.1 Business objective and scope
 Allow users to submit files such as Excel and CSV from the Dynamic Form page. Validate that the gateway forwards the original bytes to the configured business API. The transfer must be format-independent; no Excel or CSV parsing, import, permanent storage, file association to form records, download, or new business database table is required. Upload is independent of the main form Save action.
@@ -604,3 +609,34 @@ The browser uses multipart form-data with one file field named file through POST
 4. Upload routes resolve per configured tenant; inactive/unknown routes and unapproved targets are rejected. Tenant identification is not production authentication.
 5. File-only uploads do not write business form, dynamic or component data; no new migration is required. Existing TR-01–TR-05 behavior remains unchanged.
 6. Execute build, unit, HTTP, UI, SQL and regression checks and record actual evidence in the existing regression plan. The implementation and merge approval are not evidence that every test passed.
+
+
+## 16. Combined form and file integration (TR-07)
+
+Merged in [PR #30](https://github.com/sreeram2871/DynamicFormPrototype/pull/30) on 4 December 2026. This section supersedes conflicting historical UI/save descriptions.
+
+### 16.1 Business objective and requirements
+Submit optional attachments together with all applicable dynamic form values, components and grids in one API request without browser postback. Route through the BFF reverse proxy using ApiMaster rather than hardcoded business URLs. Support immediate local selection, viewing, replacement, removal and additional files; persist actual bytes in a temporary development storage location on the business API server. No semantic document import or cloud storage is required.
+
+### 16.2 User experience
+The top-right + Upload File opens a native selection modal. Add to form is disabled until valid nonempty selection within limits; selection is local, not an upload. The compact collapsible attachment list shows type icons, sizes, Saved/Pending save/Replacement, count and View/Download/Change/Remove. Only PDF, JPEG, PNG and TXT with supported MIME types are preview candidates; binary signatures are checked for PDF/images. Unsupported View is disabled; failed preview shows an error rather than downloading. Download remains explicit. Changes persist only on successful main Save; reload discards unsaved changes.
+
+### 16.3 Integration and storage
+The main UI sends PUT /api/gateway/FORM_SAVE_WITH_FILES?static=true (or false), even with no attachments. Multipart sections must be ordered: payload (existing SaveRecordDto JSON), attachmentChanges (JSON with add, replace, remove), then files[clientId] for each added/replacement file. Existing files are not retransmitted. Browser generates the boundary. GET_FORM_RECORD returns attachment metadata (id, fileName, fileSizeBytes, contentType), never physical paths. FORM_SAVE JSON remains supported and preserves attachments.
+
+TR-07 defaults: 50 MiB per file, five attachments per record, 252 MiB combined request, 512 KiB per JSON metadata section, 300 seconds gateway combined-upload and retrieval timeout. The gateway combined limits are configurable under FileStorage; business size limits are constants. TR-06 limits remain separate.
+
+LocalFileStorageService stages bytes under DummyUploads/.staging, using a pooled 64 KiB buffer, counting and hashing SHA-256 while writing. It sanitizes names, checks path containment and reparse points, classifies preview MIME, and promotes files to Tenant_<tenant>/Record_<record>/<generated-id> with a safe extension (.bin for other formats). Root is FileStorage:RootPath relative to API content root unless absolute. DummyUploads is runtime-generated and Git-ignored; not a source folder. FormAttachments stores metadata, not bytes.
+
+### 16.4 Acceptance criteria
+1. Valid selection is immediately visible and does not trigger upload; invalid selection disables Add to form.
+2. Main Save validates existing mandatory rules and sends one multipart PUT, with no native postback or separate file upload.
+3. Save and reload restore all form, grid and attachment metadata; optional empty attachment list is valid.
+4. SQL metadata and physical bytes agree on tenant, record, size and SHA-256; unchanged attachments are not duplicated.
+5. View opens supported content; Download saves original bytes; unsupported View is disabled.
+6. Successful replacement/removal updates metadata and removes old physical files after commit; failed or unsaved edits preserve prior saved files.
+7. Cross-tenant requests and malformed or oversized submissions are rejected; legacy JSON and standalone TR-06 APIs remain supported.
+8. Record actual build, UI, SQL, unit and regression evidence; merge is not a test-pass claim.
+
+### 16.5 Prototype limitations
+Tenant headers are filtering/routing, not authentication. No malware scanning, durable idempotency or automatic orphan reconciliation is implemented. Database and filesystem are not a distributed atomic transaction; uncertain commit outcomes require reconciliation. Browser preview/download buffers a Blob even though the gateway streams the response. Browser PDF support varies.
