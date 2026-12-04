@@ -16,6 +16,7 @@ interface Props {
 
 export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, removed, onPendingChange, onRemovedChange }: Props) {
   const [error, setError] = useState('')
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [replacement, setReplacement] = useState<{ savedId?: number; clientId?: string } | null>(null)
   const [preview, setPreview] = useState<{ url?: string; text?: string; name: string; type: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -25,6 +26,8 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
   const picker = useRef<HTMLInputElement>(null)
   const visible = saved.filter(a => !removed.includes(a.id) && !pending.some(p => p.replacesId === a.id))
   const count = visible.length + pending.length
+  const selectionError = validateSelection(selectedFiles)
+  const canAddFiles = !disabled && selectedFiles.length > 0 && !selectionError
   useEffect(() => {
     if (!open) return
     const element = dialog.current
@@ -44,18 +47,25 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
 
   function startReplace(savedId?: number, clientId?: string) {
     setError('')
+    setSelectedFiles([])
     setReplacement({ savedId, clientId })
     onOpenChange(true)
   }
 
+  function validateSelection(files: File[]): string | null {
+    if (!files.length) return null
+    const validation = files.map(validateAttachment).find(Boolean)
+    if (validation) return validation
+    if (replacement && files.length !== 1) return 'Select one replacement file.'
+    if (count + files.length - (replacement ? 1 : 0) > MAX_ATTACHMENTS)
+      return 'Maximum five attachments per record.'
+    return null
+  }
+
   function selectFiles(files: File[]) {
     if (!files.length || disabled) return
-    const validation = files.map(validateAttachment).find(Boolean)
+    const validation = validateSelection(files)
     if (validation) { setError(validation); return }
-    if (replacement && files.length !== 1) { setError('Select one replacement file.'); return }
-    if (count + files.length - (replacement ? 1 : 0) > MAX_ATTACHMENTS) {
-      setError('Maximum five attachments per record.'); return
-    }
     const additions = files.map(file => ({ clientId: crypto.randomUUID(), file }))
     if (replacement?.clientId) {
       onPendingChange(pending.map(p => p.clientId === replacement.clientId
@@ -66,7 +76,7 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
     closePicker()
   }
 
-  function closePicker() { onOpenChange(false); setReplacement(null); setError('') }
+  function closePicker() { onOpenChange(false); setReplacement(null); setSelectedFiles([]); setError('') }
 
   async function access(name: string, file: File | undefined, id: number | undefined, download: boolean) {
     if (active.current) return
@@ -109,7 +119,7 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
     <header className="form-header">
       <h1>Dynamic Form</h1>
       <button type="button" className="file-upload-button" aria-haspopup="dialog" disabled={disabled || open || count >= MAX_ATTACHMENTS}
-        onClick={() => { setReplacement(null); setError(''); onOpenChange(true) }}>+ Upload File</button>
+        onClick={() => { setReplacement(null); setSelectedFiles([]); setError(''); onOpenChange(true) }}>+ Upload File</button>
     </header>
     <section aria-label="Attachments">
       <h2>Attachments ({count})</h2>
@@ -140,12 +150,12 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
       {busy && <p role="status">Retrieving attachment…</p>}
     </section>
     {open && <dialog ref={dialog} className="component-popup file-upload-popup" aria-label="Select attachments" onCancel={e => { e.preventDefault(); closePicker() }}>
-      <form onSubmit={e => { e.preventDefault(); selectFiles(Array.from(picker.current?.files ?? [])) }}>
+      <form onSubmit={e => { e.preventDefault(); selectFiles(selectedFiles) }}>
         <h2>{replacement ? 'Change attachment' : 'Select attachments'}</h2>
         <label htmlFor="attachment-picker">Choose files (50 MiB each)</label>
-        <input id="attachment-picker" ref={picker} type="file" multiple={!replacement} onChange={() => setError('')} />
-        {error && <p role="alert" className="notice error">{error}</p>}
-        <div className="popup-actions"><button type="button" onClick={closePicker}>Cancel</button><button type="submit">Add to form</button></div>
+        <input id="attachment-picker" ref={picker} type="file" multiple={!replacement} disabled={disabled} aria-invalid={!!selectionError} onChange={e => { setSelectedFiles(Array.from(e.currentTarget.files ?? [])); setError('') }} />
+        {(selectionError || error) && <p role="alert" className="notice error">{selectionError || error}</p>}
+        <div className="popup-actions"><button type="button" onClick={closePicker}>Cancel</button><button type="submit" disabled={!canAddFiles}>Add to form</button></div>
       </form>
     </dialog>}
     {preview && <dialog ref={previewDialog} className="component-popup" aria-label={preview.name} onCancel={e => { e.preventDefault(); setPreview(null) }} style={{ width: 'min(90vw, 900px)' }}>
