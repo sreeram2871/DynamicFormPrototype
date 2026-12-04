@@ -12,6 +12,7 @@ SQL Server; EF Core business context and a separate gateway context. Source: [Ap
 | DynamicFieldDependencies | Visibility and requiredness | TenantId, ParentFieldKey, TriggerValue, DynamicFieldDefinitionId, RequiredOverride, IsActive, DisplayOrder |
 | DynamicFieldValues | Persisted dynamic field values | FormRecordId, DynamicFieldDefinitionId, TenantId, nullable Value; unique record/definition |
 | FormComponentValues | Standalone or grid child values | TenantId, FormRecordId, ComponentKey, InstanceKey, GridKey, DisplayOrder, ValuesJson |
+| FormAttachments | Persisted attachment metadata | Id, TenantId, FormRecordId, OriginalFileName, RelativePath, ContentType, FileSizeBytes, Sha256, CreatedAt |
 | ApiMaster | Gateway routing | Id, TenantId, ApiCode, HttpMethod, TargetUrl, IsActive; unique tenant/code/method |
 | __EFMigrationsHistory | Applied EF migration history | MigrationId, ProductVersion |
 
@@ -25,11 +26,12 @@ erDiagram
  DYNAMIC_FIELD_DEFINITIONS ||--o{ DYNAMIC_FIELD_VALUES : defines
  DYNAMIC_FIELD_DEFINITIONS ||--o{ DYNAMIC_FIELD_DEPENDENCIES : activated_by
  FORM_RECORDS ||--o{ FORM_COMPONENT_VALUES : owns
+ FORM_RECORDS ||--o{ FORM_ATTACHMENTS : owns
 ```
 Category/child relationships and component ownership use composite tenant keys. Dynamic value relationships use single-column record and definition FKs plus a separate TenantId; application checks remain important. Component instance uniqueness is (TenantId, FormRecordId, InstanceKey), regardless of grid. ValuesJson has an ISJSON check. GridKey null denotes standalone instances; DisplayOrder determines grid order. ApiMaster is a separate routing table, not a business EF relationship.
 
 ## Persistence
-RecordController validates tenant, category/child membership, applicable dynamic rules and component/grid values before applying mappings and one SaveChangesAsync. Static save preserves prior dynamic values. Hidden values remain stored. Submitted grids replace their collection; omitted grids preserve existing rows subject to validation. Uploads calculate file integrity without creating a file table, writing a form record, or adding an EF migration.
+RecordController validates tenant, category/child membership, applicable dynamic rules and component/grid values before applying mappings and one SaveChangesAsync. Static save preserves prior dynamic values. Hidden values remain stored. Submitted grids replace their collection; omitted grids preserve existing rows subject to validation. Independent TR-06 uploads remain validation-only. TR-07 combined saves persist FormAttachments metadata using composite tenant/record FK with cascade deletion; file bytes are stored separately. LocalFileStorageService stages bytes under DummyUploads/.staging, using a pooled 64 KiB buffer, counting and hashing SHA-256 while writing. It sanitizes names, checks path containment and reparse points, classifies preview MIME, and promotes files to Tenant_<tenant>/Record_<record>/<generated-id> with a safe extension (.bin for other formats). Root is FileStorage:RootPath relative to API content root unless absolute. DummyUploads is runtime-generated and Git-ignored; not a source folder. FormAttachments stores metadata, not bytes. RecordController.PutWithFiles disables form binding, calls MultipartRecordReader.ReadAsync, validates the deserialized DTO and opens a serializable SQL transaction before SaveCoreAsync. Shared form validation/mapping and AttachmentSubmission.Apply check tenant-owned attachment IDs and final count; new files are promoted before SaveChangesAsync. After SQL commit, Complete deletes obsolete files. Disposal cleans new files on known pre-commit failure; uncertain commit preserves files and logs reconciliation. The existing JSON Put uses SaveCoreAsync without attachment changes. Retrieval checks tenant and ID in AttachmentController, opens the file and returns a stream; gateway StreamFile uses ResponseHeadersRead and forwards content headers.
 
 ## Migrations
 Current tracked migration source names (inspect actual applied history separately):
@@ -40,8 +42,9 @@ Current tracked migration source names (inspect actual applied history separatel
 - 20261120140000_SyncAppDbContextModel
 - 20261124120000_AddFormComponentValues
 - 20261124180000_AddGridOwnership
+- 20261203160000_AddFormAttachments
 
-Business startup applies pending migrations. Historical environments may have additional applied IDs; investigate drift rather than manually editing migration history. ApiMaster is created/seeded by SQL, not EF business migrations. Run existing seed scripts in the intended isolated database: conditional visibility, cascading dropdowns/conditional mandatory and ApiMaster. Review prerequisites and fixtures first. ApiMaster seeds eight codes for discovered tenants (categories/records plus tenant 2); insert-if-absent does not repair existing inactive or customized rows.
+Business startup applies pending migrations. Historical environments may have additional applied IDs; investigate drift rather than manually editing migration history. ApiMaster is created/seeded by SQL, not EF business migrations. Run existing seed scripts in the intended isolated database: conditional visibility, cascading dropdowns/conditional mandatory and ApiMaster. Review prerequisites and fixtures first. ApiMaster seeds eleven codes for discovered tenants (categories/records plus tenant 2); insert-if-absent does not repair existing inactive or customized rows.
 
 ## Read-only verification
 ```sql
@@ -67,3 +70,12 @@ JOIN dbo.DynamicFieldDefinitions d ON d.Id = v.DynamicFieldDefinitionId
 WHERE v.TenantId <> r.TenantId OR v.TenantId <> d.TenantId;
 ```
 Expected duplicate/ownership violation queries return zero rows. Compare snapshots before popup save, after main Save, after reload and after a file-only upload. See [Verify-TR06.sql](database/Verify-TR06.sql). Run writes only in approved isolated databases.
+
+
+## TR-07 attachment verification
+```sql
+SELECT Id,TenantId,FormRecordId,OriginalFileName,RelativePath,ContentType,FileSizeBytes,Sha256,CreatedAt FROM dbo.FormAttachments WHERE TenantId=2;
+SELECT TenantId,FormRecordId,COUNT(*) AS AttachmentCount FROM dbo.FormAttachments GROUP BY TenantId,FormRecordId HAVING COUNT(*)>5;
+SELECT RelativePath,COUNT(*) AS DuplicateCount FROM dbo.FormAttachments GROUP BY RelativePath HAVING COUNT(*)>1;
+```
+Compare each actual RelativePath with disk under the configured root and use Get-FileHash -Algorithm SHA256. SQL cascade does not remove disk files automatically. Tenant headers are filtering/routing, not authentication. No malware scanning, durable idempotency or automatic orphan reconciliation is implemented. Database and filesystem are not a distributed atomic transaction; uncertain commit outcomes require reconciliation. Browser preview/download buffers a Blob even though the gateway streams the response. Browser PDF support varies.

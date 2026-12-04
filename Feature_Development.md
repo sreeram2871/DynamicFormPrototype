@@ -1,6 +1,6 @@
 # Dynamic Form Prototype — Feature development
 
-This guide covers implemented TR-01 through TR-06 and the recommended process for future increments. Requirements are consolidated in the [BRD](Business%20Requirements%20Document%20Dynamic%20Form%20Prototype.md); detailed execution is in [END_TO_END_FLOW.md](END_TO_END_FLOW.md).
+This guide covers implemented TR-01 through TR-07 and the recommended process for future increments. Requirements are consolidated in the [BRD](Business%20Requirements%20Document%20Dynamic%20Form%20Prototype.md); detailed execution is in [END_TO_END_FLOW.md](END_TO_END_FLOW.md).
 
 ## Feature catalog
 | Requirement | Objective | Main implementation | Acceptance check |
@@ -12,6 +12,7 @@ This guide covers implemented TR-01 through TR-06 and the recommended process fo
 | TR-05 | Final save and tenant isolation | RecordController, mapping, EF context, tenant middleware | One current record per tenant, correct child ownership, hidden values preserved |
 | API Gateway | Dynamic API-code routing | ApiMaster, ApiRoutingService, ApiProxyService | Correct tenant/code/method, allowed origins, no browser hardcoded targets |
 | TR-06 | Format-independent file streaming | upload modal, uploadFile, gateway, FileUploadController, FileStreamService | Original hash/count match, incremental forwarding, limits and notifications |
+| TR-07 | Combined form and attachments | AttachmentPanel, saveRecordWithFiles, MultipartRecordReader, AttachmentSubmission, LocalFileStorageService, FormAttachments | Single multipart save, reload, preview/download, replace/remove and tenant isolation |
 
 All features are merged in baseline master. Full runtime regression is not certified; record actual results.
 
@@ -21,7 +22,8 @@ All features are merged in baseline master. Full runtime regression is not certi
 **TR-03:** Define reusable component metadata once, scope instances independently and use explicit registry. A grid popup validates drafts before passing local row values to parent.
 **TR-04:** Grid metadata selects component and display columns; retain all child fields, not just displayed ones. Current address grid requires at least one row, maximum 100. Save only at main form boundary.
 **TR-05:** Validate tenant/category/child ownership and applicable rules server-side. Preserve static/dynamic mode behavior and component ownership. No claim that tenant selection provides authentication.
-**TR-06:** Browser uses multipart default; raw API remains for technical clients. No parsing or file persistence. Top-right modal closes on success and shows five-second green notification; retry inside popup on failure. Another file requires reopening. UI and backend validation are independent.
+**TR-06:** The independent TR-06 multipart and raw endpoints remain available to technical clients. They validate bytes and SHA-256 without persisting files. The historical FileUploadDemo component remains in source but is no longer the main form header. The current UI uses TR-07 AttachmentPanel and defers upload until main Save.
+**TR-07:** The top-right + Upload File opens a native selection modal. Add to form is disabled until valid nonempty selection within limits; selection is local, not an upload. The compact collapsible attachment list shows type icons, sizes, Saved/Pending save/Replacement, count and View/Download/Change/Remove. Only PDF, JPEG, PNG and TXT with supported MIME types are preview candidates; binary signatures are checked for PDF/images. Unsupported View is disabled; failed preview shows an error rather than downloading. Download remains explicit. Changes persist only on successful main Save; reload discards unsaved changes. The main UI sends PUT /api/gateway/FORM_SAVE_WITH_FILES?static=true (or false), even with no attachments. Multipart sections must be ordered: payload (existing SaveRecordDto JSON), attachmentChanges (JSON with add, replace, remove), then files[clientId] for each added/replacement file. Existing files are not retransmitted. Browser generates the boundary. GET_FORM_RECORD returns attachment metadata (id, fileName, fileSizeBytes, contentType), never physical paths. FORM_SAVE JSON remains supported and preserves attachments.
 
 ## Future feature workflow
 1. Capture business requirement, scope, non-goals, acceptance criteria and compatibility constraints.
@@ -33,4 +35,4 @@ All features are merged in baseline master. Full runtime regression is not certi
 7. Open PR, review diff and conflicts, record actual test evidence and unresolved risks. Merge only after explicit owner approval; verify master and rerun smoke tests.
 
 ## Regression evidence
-Use [docs/FINAL_REGRESSION.md](docs/FINAL_REGRESSION.md) for the detailed existing test matrix. For each requirement record test ID, commit, fixture/tenant, expected, actual, pass/fail/blocked and evidence. Verify no database writes from local popup edits or file-only uploads. Use the streaming probe to demonstrate upstream consumption before client completion, not just checksum equality. Keep production authentication, file storage and semantic file import separate from current scope.
+Use [docs/FINAL_REGRESSION.md](docs/FINAL_REGRESSION.md) for the detailed existing test matrix. For each requirement record test ID, commit, fixture/tenant, expected, actual, pass/fail/blocked and evidence. Verify no database writes from local popup edits or file-only uploads. Use the streaming probe to demonstrate upstream consumption before client completion, not just checksum equality. Keep production authentication, cloud storage and semantic file import separate from current scope.
