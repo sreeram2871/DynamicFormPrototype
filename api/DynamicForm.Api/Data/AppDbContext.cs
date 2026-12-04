@@ -5,6 +5,7 @@ namespace DynamicForm.Api.Data;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
 {
+    public DbSet<FormAttachment> FormAttachments => Set<FormAttachment>();
     public DbSet<FormRecord> FormRecords => Set<FormRecord>();
     public DbSet<DynamicFieldDefinition> DynamicFieldDefinitions => Set<DynamicFieldDefinition>();
     public DbSet<DynamicFieldValue> DynamicFieldValues => Set<DynamicFieldValue>();
@@ -69,6 +70,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         formRecord.HasAlternateKey(r => new { r.TenantId, r.Id })
             .HasName("AK_FormRecords_TenantId_Id");
+
+        var attachment = modelBuilder.Entity<FormAttachment>();
+        attachment.HasOne<FormRecord>().WithMany(r => r.Attachments)
+            .HasForeignKey(a => new { a.TenantId, a.FormRecordId })
+            .HasPrincipalKey(r => new { r.TenantId, r.Id }).OnDelete(DeleteBehavior.Cascade);
 
         var component = modelBuilder.Entity<FormComponentValue>();
         component.Property(v => v.ComponentKey).HasMaxLength(100).IsRequired();

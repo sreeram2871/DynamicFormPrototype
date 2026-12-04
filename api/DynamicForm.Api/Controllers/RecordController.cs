@@ -1,4 +1,6 @@
 using System.Text.Json;
+using DynamicForm.Api.Filters;
+using DynamicForm.Api.Services;
 using DynamicForm.Api.Data;
 using DynamicForm.Api.Dtos;
 using DynamicForm.Api.Mapping;
@@ -31,6 +33,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         var record = await db.FormRecords
             .Include(r => r.DynamicFieldValues)
             .Include(r => r.ComponentValues)
+            .Include(r => r.Attachments)
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.TenantId == tenantId, cancellationToken);
 
@@ -62,6 +65,52 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         SaveRecordDto dto,
         [FromQuery(Name = "static")] bool isStatic = true,
         CancellationToken cancellationToken = default)
+    {
+        return await SaveCoreAsync(dto, isStatic, null, cancellationToken);
+    }
+
+    [HttpPut("/api/v1/form-records/current/with-files")]
+    [Consumes("multipart/form-data")]
+    [DisableFormValueModelBinding]
+    [RequestSizeLimit(LocalFileStorageService.MaxRequestBytes)]
+    public async Task<ActionResult<FormRecordDto>> PutWithFiles(
+        [FromServices] MultipartRecordReader reader,
+        [FromQuery(Name = "static")] bool isStatic = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (Request.ContentLength > LocalFileStorageService.MaxRequestBytes)
+            return Problem(statusCode: 413, title: "Request too large");
+        try
+        {
+            using var submission = await reader.ReadAsync(Request, HttpContext.GetTenantId(), cancellationToken);
+            if (!TryValidateModel(submission.Payload))
+                return ValidationProblem(ModelState);
+            // Serialize combined saves to keep attachment counts and ownership consistent.
+            // Stage first, then begin the transaction; never hold locks during upload.
+            await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+            var result = await SaveCoreAsync(submission.Payload, isStatic, submission, cancellationToken);
+            if (result.Result is not ObjectResult { StatusCode: 200 or 201 })
+                return result; // transaction disposal rolls back; submission disposal cleans new files.
+            submission.MarkDatabaseAttempted();
+            await transaction.CommitAsync(cancellationToken);
+            submission.Complete();
+            return result;
+        }
+        catch (FileStreamValidationException ex) { return Problem(statusCode: ex.StatusCode, title: ex.Message); }
+        catch (BadHttpRequestException ex) when (ex.StatusCode is 400 or 413) { return Problem(statusCode: ex.StatusCode, title: "Invalid request"); }
+        catch (InvalidDataException ex) { return Problem(statusCode: 400, title: ex.Message); }
+        catch (JsonException) { return Problem(statusCode: 400, title: "Invalid JSON payload"); }
+        catch (AttachmentStorageException ex)
+        {
+            logger.LogError(ex, "Attachment storage failure for tenant {TenantId}", HttpContext.GetTenantId());
+            return Problem(statusCode: 500, title: "Attachment storage failed");
+        }
+        catch (DbUpdateConcurrencyException) { return Problem(statusCode: 409, title: "Record changed; reload before retrying"); }
+        catch (IOException) when (!cancellationToken.IsCancellationRequested) { return Problem(statusCode: 400, title: "Incomplete multipart request"); }
+    }
+
+    private async Task<ActionResult<FormRecordDto>> SaveCoreAsync(
+        SaveRecordDto dto, bool isStatic, AttachmentSubmission? submission, CancellationToken cancellationToken)
     {
         var tenantId = HttpContext.GetTenantId();
 
@@ -100,6 +149,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         var record = await db.FormRecords
             .Include(r => r.DynamicFieldValues)
             .Include(r => r.ComponentValues)
+            .Include(r => r.Attachments)
             .FirstOrDefaultAsync(r => r.TenantId == tenantId, cancellationToken);
 
         var isNewRecord = record is null;
@@ -248,6 +298,7 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
         ComponentPersistence.Apply(record, dto.Components, db);
         GridPersistence.Apply(record, dto.Grids, db);
+        submission?.Apply(record, db);
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation(
             "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",

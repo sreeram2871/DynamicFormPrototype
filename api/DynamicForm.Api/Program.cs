@@ -10,6 +10,8 @@ const string DevCorsPolicy = "ReactDevOrigin";
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
+builder.Services.AddScoped<LocalFileStorageService>();
+builder.Services.AddScoped<MultipartRecordReader>();
 builder.Services.AddScoped<DynamicForm.Api.Filters.FileUploadRequestLimitFilter>();
 builder.Services.AddScoped<IFileStreamService, FileStreamService>();
 builder.Services.AddOptions<FileStreamingOptions>()

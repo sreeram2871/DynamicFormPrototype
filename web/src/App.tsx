@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecord } from './api/formApi'
+import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
-import { FileUploadDemo } from './components/FileUploadDemo'
+import { AttachmentPanel } from './components/AttachmentPanel'
+import { buildAttachmentChanges } from './types/attachment'
+import type { PendingAttachment, SavedAttachment } from './types/attachment'
 import { componentRegistry } from './components/componentRegistry'
 import { resolveFormMetadata } from './componentMetadata'
 import { buildInitialValues, toSavePayload } from './formValues'
@@ -86,6 +88,9 @@ function App() {
   const [saving, setSaving] = useState(false)
   const [addressEditorOpen, setAddressEditorOpen] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
+  const [savedAttachments, setSavedAttachments] = useState<SavedAttachment[]>([])
+  const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([])
+  const [removedAttachments, setRemovedAttachments] = useState<number[]>([])
   const [loadingDependencies, setLoadingDependencies] = useState(false)
   const [conditionalLoadError, setConditionalLoadError] = useState<string | null>(null)
   const conditionalLoadingRef = useRef(false)
@@ -200,6 +205,7 @@ function App() {
           : []
 
         if (cancelled) return
+        setSavedAttachments(record?.attachments ?? [])
         gridValuesRef.current = buildGridValues(loadedConfig, record)
         setGridValues(gridValuesRef.current)
         setConfig(loadedConfig)
@@ -345,7 +351,10 @@ function App() {
 
     try {
       const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config, gridValuesRef.current)
-      const saved = await saveRecord(payload, isStatic)
+      const saved = await saveRecordWithFiles(payload, buildAttachmentChanges(pendingAttachments, removedAttachments), pendingAttachments, isStatic)
+      setSavedAttachments(saved.attachments ?? [])
+      setPendingAttachments([])
+      setRemovedAttachments([])
       gridValuesRef.current = buildGridValues(config, saved)
       setGridValues(gridValuesRef.current)
       valuesRef.current = buildInitialValues(config, saved)
@@ -375,10 +384,15 @@ function App() {
 
   return (
     <main>
-      <FileUploadDemo
+      <AttachmentPanel
         disabled={!config || !!error || saving || loadingDependencies || loadingDependentOptions || addressEditorOpen}
         open={uploadOpen}
         onOpenChange={setUploadOpen}
+        saved={savedAttachments}
+        pending={pendingAttachments}
+        removed={removedAttachments}
+        onPendingChange={setPendingAttachments}
+        onRemovedChange={setRemovedAttachments}
       />
       {error && <p className="error" role="alert">{error}</p>}
       {!error && !config && <p>Loading...</p>}

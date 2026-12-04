@@ -55,6 +55,48 @@ public sealed class ApiProxyService(HttpClient client, ILogger<ApiProxyService> 
         }
     }
 
+    public IResult StreamFile(Uri target, int tenant, string correlation, TimeSpan timeout) =>
+        new FileProxyResult(client, logger, target, tenant, correlation, timeout);
+
+    private sealed record FileProxyResult(HttpClient Client, ILogger Logger, Uri Target, int Tenant, string Correlation, TimeSpan Timeout) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext context)
+        {
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
+            deadline.CancelAfter(Timeout);
+            using var request = new HttpRequestMessage(HttpMethod.Get, Target);
+            request.Headers.TryAddWithoutValidation("X-Tenant-Id", Tenant.ToString());
+            request.Headers.TryAddWithoutValidation("X-Correlation-ID", Correlation);
+            try
+            {
+                using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token);
+                var status = (int)response.StatusCode;
+                if (status is >= 300 and < 400)
+                {
+                    await Results.Problem(statusCode: 502, title: "Unexpected upstream redirect").ExecuteAsync(context);
+                    return;
+                }
+                context.Response.StatusCode = status;
+                context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+                context.Response.Headers["Cache-Control"] = "no-store";
+                foreach (var header in new[] { "Content-Type", "Content-Disposition", "Content-Length" })
+                    if (response.Content.Headers.TryGetValues(header, out var values))
+                        context.Response.Headers[header] = values.ToArray();
+                await response.Content.CopyToAsync(context.Response.Body, deadline.Token);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException)
+            {
+                if (context.RequestAborted.IsCancellationRequested) return;
+                Logger.LogWarning(ex, "Attachment response failed {Correlation}", Correlation);
+                if (context.Response.HasStarted) { context.Abort(); return; }
+                context.Response.Headers.Remove("Content-Length");
+                context.Response.Headers.Remove("Content-Disposition");
+                context.Response.Headers.Remove("Content-Type");
+                await Results.Problem(statusCode: deadline.IsCancellationRequested ? 504 : 502, title: "Attachment retrieval failed").ExecuteAsync(context);
+            }
+        }
+    }
+
     private sealed record UpstreamResult(int Status, string? ContentType, byte[] Body) : IResult
     {
         public async Task ExecuteAsync(HttpContext context)

@@ -18,6 +18,9 @@ CROSS JOIN (VALUES
 ('GET_FORM_RECORD','GET','/api/v1/form-records/current'),
 ('FORM_SAVE','PUT','/api/v1/form-records/current'),
 ('FILE_UPLOAD','POST','/api/v1/files/upload'),
-('FILE_UPLOAD_RAW','POST','/api/v1/files/upload/raw')
+('FILE_UPLOAD_RAW','POST','/api/v1/files/upload/raw'),
+('FORM_SAVE_WITH_FILES','PUT','/api/v1/form-records/current/with-files'),
+('FILE_VIEW','GET','/api/v1/attachments/view'),
+('FILE_DOWNLOAD','GET','/api/v1/attachments/download')
 ) r(Code,Method,Path)
 WHERE NOT EXISTS (SELECT 1 FROM dbo.ApiMaster a WHERE a.TenantId=t.TenantId AND a.ApiCode=r.Code AND a.HttpMethod=r.Method);

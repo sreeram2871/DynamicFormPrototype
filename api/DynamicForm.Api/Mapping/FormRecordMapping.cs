@@ -31,7 +31,11 @@ internal static class FormRecordMapping
             value.ComponentKey, value.InstanceKey,
             JsonSerializer.Deserialize<Dictionary<string, string?>>(value.ValuesJson) ?? new()))
             .ToList(),
-        GridPersistence.ToDtos(record));
+        GridPersistence.ToDtos(record))
+        {
+            Attachments = record.Attachments.OrderBy(a => a.Id)
+                .Select(a => new FormAttachmentDto(a.Id, a.OriginalFileName, a.FileSizeBytes, a.ContentType)).ToList()
+        };
 
     // Only applicable fields are updated. Hidden values remain in storage so they can be
     // restored if the user later selects a parent value that makes them visible again.
