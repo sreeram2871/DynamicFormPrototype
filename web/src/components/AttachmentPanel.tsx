@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { getAttachmentFile } from '../api/formApi'
-import { MAX_ATTACHMENTS, validateAttachment } from '../types/attachment'
+import { MAX_ATTACHMENTS, validateAttachment, canPreviewAttachment, formatAttachmentSize } from '../types/attachment'
+import type { ReactNode } from 'react'
 import type { PendingAttachment, SavedAttachment } from '../types/attachment'
 
 interface Props {
@@ -16,6 +17,7 @@ interface Props {
 
 export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, removed, onPendingChange, onRemovedChange }: Props) {
   const [error, setError] = useState('')
+  const [expanded, setExpanded] = useState(true)
   const [selectedFiles, setSelectedFiles] = useState<File[]>([])
   const [replacement, setReplacement] = useState<{ savedId?: number; clientId?: string } | null>(null)
   const [preview, setPreview] = useState<{ url?: string; text?: string; name: string; type: string } | null>(null)
@@ -73,6 +75,7 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
     } else if (replacement?.savedId !== undefined) {
       onPendingChange([...pending, { ...additions[0], replacesId: replacement.savedId }])
     } else onPendingChange([...pending, ...additions])
+    setExpanded(true)
     closePicker()
   }
 
@@ -85,8 +88,15 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
     const controller = new AbortController()
     active.current = controller
     try {
-      const blob = file ?? await getAttachmentFile(id!, download, controller.signal)
+      const received = file ?? await getAttachmentFile(id!, download, controller.signal)
+      const mime = received.type.split(';')[0].trim().toLowerCase()
+      const blob = mime === received.type ? received : received.slice(0, received.size, mime)
       if (controller.signal.aborted) return
+      if (!download && !canPreviewAttachment(name, blob.type)) {
+        setError('Preview is unavailable for this file. Use Download instead.')
+        setExpanded(true)
+        return
+      }
       const header = new Uint8Array(await blob.slice(0, 8).arrayBuffer())
       const pdf = blob.type === 'application/pdf' && new TextDecoder().decode(header.slice(0, 5)) === '%PDF-'
       const png = blob.type === 'image/png' && header.length === 8 && [137,80,78,71,13,10,26,10].every((v,i) => header[i] === v)
@@ -100,6 +110,11 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
       }
       if (!download && (pdf || png || jpeg)) {
         setPreview({ url: URL.createObjectURL(blob), name, type: blob.type })
+        return
+      }
+      if (!download) {
+        setError('Preview is unavailable for this file. Use Download instead.')
+        setExpanded(true)
         return
       }
       const url = URL.createObjectURL(new Blob([blob], { type: 'application/octet-stream' }))
@@ -121,33 +136,43 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
       <button type="button" className="file-upload-button" aria-haspopup="dialog" disabled={disabled || open || count >= MAX_ATTACHMENTS}
         onClick={() => { setReplacement(null); setSelectedFiles([]); setError(''); onOpenChange(true) }}>+ Upload File</button>
     </header>
-    <section aria-label="Attachments">
-      <h2>Attachments ({count})</h2>
-      {count === 0 && <p className="muted">No attachments selected.</p>}
-      {visible.map(a => <div className="upload-selected" key={a.id}>
-        <div><strong>{a.fileName}</strong><p className="muted">{a.fileSizeBytes.toLocaleString()} bytes · Saved</p></div>
-        <div>
-          <button type="button" disabled={busy || disabled} onClick={() => void access(a.fileName, undefined, a.id, false)}>View</button>
-          <button type="button" disabled={busy || disabled} onClick={() => void access(a.fileName, undefined, a.id, true)}>Download</button>
-          <button type="button" disabled={disabled || open} onClick={() => startReplace(a.id)}>Change</button>
-          <button type="button" disabled={disabled || open} onClick={() => onRemovedChange([...removed, a.id])}>Remove</button>
-        </div>
-      </div>)}
-      {pending.map(p => <div className="upload-selected" key={p.clientId}>
-        <div><strong>{p.file.name}</strong><p className="muted">{p.file.size.toLocaleString()} bytes · Pending save</p></div>
-        <div>
-          <button type="button" disabled={busy || disabled} onClick={() => void access(p.file.name, p.file, undefined, false)}>View</button>
-          <button type="button" disabled={busy || disabled} onClick={() => void access(p.file.name, p.file, undefined, true)}>Download</button>
-          <button type="button" disabled={disabled || open} onClick={() => startReplace(undefined, p.clientId)}>Change</button>
-          <button type="button" disabled={disabled || open} onClick={() => {
-            if (p.replacesId !== undefined) onRemovedChange([...removed, p.replacesId])
-            onPendingChange(pending.filter(x => x.clientId !== p.clientId))
-          }}>Remove</button>
-        </div>
-      </div>)}
-      {removed.length > 0 && <p className="muted">Removed attachments are deleted on successful save.</p>}
+    <section className="attachment-panel" aria-labelledby="attachment-heading">
+      <h2 id="attachment-heading" className="attachment-heading">
+        <button type="button" className="attachment-toggle" aria-expanded={expanded} aria-controls="attachment-list"
+          onClick={() => setExpanded(value => !value)}>
+          <AttachmentIcon name="clip" />
+          <span>Attachments</span>
+          <span className="attachment-count">{count} / {MAX_ATTACHMENTS} files</span>
+          {!expanded && <span className="attachment-summary">{visible.length} saved{pending.length > 0 ? ` · ${pending.length} pending` : ''}</span>}
+          <span className="attachment-chevron"><AttachmentIcon name={expanded ? 'up' : 'down'} /></span>
+        </button>
+      </h2>
+      <div id="attachment-list" hidden={!expanded}>
+        {count === 0 && <p className="attachment-empty">No attachments selected.</p>}
+        {count > 0 && <ul className="attachment-list">
+          {visible.map(a => <AttachmentRow key={a.id} name={a.fileName} bytes={a.fileSizeBytes} type={a.contentType}
+            status="Saved" previewable={canPreviewAttachment(a.fileName, a.contentType)}
+            accessDisabled={busy || disabled || open} editDisabled={disabled || open}
+            onView={() => void access(a.fileName, undefined, a.id, false)}
+            onDownload={() => void access(a.fileName, undefined, a.id, true)}
+            onChange={() => startReplace(a.id)} onRemove={() => onRemovedChange([...removed, a.id])} />)}
+          {pending.map(p => <AttachmentRow key={p.clientId} name={p.file.name} bytes={p.file.size} type={p.file.type}
+            status={p.replacesId !== undefined ? 'Replacement' : 'Pending save'}
+            replaces={saved.find(a => a.id === p.replacesId)?.fileName}
+            previewable={canPreviewAttachment(p.file.name, p.file.type)}
+            accessDisabled={busy || disabled || open} editDisabled={disabled || open}
+            onView={() => void access(p.file.name, p.file, undefined, false)}
+            onDownload={() => void access(p.file.name, p.file, undefined, true)}
+            onChange={() => startReplace(undefined, p.clientId)} onRemove={() => {
+              if (p.replacesId !== undefined) onRemovedChange([...removed, p.replacesId])
+              onPendingChange(pending.filter(x => x.clientId !== p.clientId))
+            }} />)}
+        </ul>}
+        <p className="attachment-limit"><AttachmentIcon name="info" /> Maximum {MAX_ATTACHMENTS} attachments · 50 MiB per file</p>
+      </div>
+      {removed.length > 0 && <p className="attachment-removal-note">Removed attachments are deleted on successful save.</p>}
       {error && !open && <p className="notice error" role="alert">{error}</p>}
-      {busy && <p role="status">Retrieving attachment…</p>}
+      {busy && <p className="attachment-removal-note" role="status">Retrieving attachment…</p>}
     </section>
     {open && <dialog ref={dialog} className="component-popup file-upload-popup" aria-label="Select attachments" onCancel={e => { e.preventDefault(); closePicker() }}>
       <form onSubmit={e => { e.preventDefault(); selectFiles(selectedFiles) }}>
@@ -165,4 +190,72 @@ export function AttachmentPanel({ disabled, open, onOpenChange, saved, pending, 
         : <iframe title={preview.name} src={preview.url} style={{ width: '100%', height: '70vh', border: 0 }} />}
     </dialog>}
   </>
+}
+
+type IconName = 'clip' | 'up' | 'down' | 'info' | 'eye' | 'download' | 'change' | 'remove' | 'pdf' | 'sheet' | 'image' | 'file' | 'check'
+
+/** Small inline icons avoid adding a dependency to the prototype. */
+function AttachmentIcon({ name }: { name: IconName }) {
+  const paths: Record<IconName, ReactNode> = {
+    clip: <path d="M20 11.5l-8.5 8.5a6 6 0 0 1-8.5-8.5l9-9a4 4 0 0 1 5.7 5.7l-9 9a2 2 0 0 1-2.8-2.8l8.5-8.5"/>,
+    up: <path d="m6 15 6-6 6 6"/>, down: <path d="m6 9 6 6 6-6"/>,
+    info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></>,
+    eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,
+    download: <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>,
+    change: <path d="M20 7v5h-5M4 17v-5h5M5.5 8a7 7 0 0 1 12-2L20 9M4 15l2.5 3a7 7 0 0 0 12-2"/>,
+    remove: <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>,
+    pdf: <><path d="M6 2h8l4 4v16H6zM14 2v5h4M9 12h6m-6 4h6"/></>,
+    sheet: <><path d="M5 3h10l4 4v14H5zM15 3v5h4M8 11h8v7H8zM8 14.5h8m-4-3.5v7"/></>,
+    image: <><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m3 17 5-5 4 4 4-5 5 6"/></>,
+    file: <path d="M6 2h8l4 4v16H6zM14 2v5h4"/>,
+    check: <><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></>,
+  }
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{paths[name]}</svg>
+}
+
+interface AttachmentRowProps {
+  name: string
+  bytes: number
+  type: string
+  status: 'Saved' | 'Pending save' | 'Replacement'
+  replaces?: string
+  previewable: boolean
+  accessDisabled: boolean
+  editDisabled: boolean
+  onView: () => void
+  onDownload: () => void
+  onChange: () => void
+  onRemove: () => void
+}
+
+function AttachmentRow({ name, bytes, type, status, replaces, previewable, accessDisabled, editDisabled, onView, onDownload, onChange, onRemove }: AttachmentRowProps) {
+  const extension = name.split('.').pop()?.toLowerCase()
+  const kind = type === 'application/pdf' || extension === 'pdf' ? 'pdf'
+    : ['xls', 'xlsx', 'csv'].includes(extension ?? '') ? 'sheet'
+    : type.startsWith('image/') || ['jpg', 'jpeg', 'png'].includes(extension ?? '') ? 'image' : 'file'
+  const actions = [
+    { name: 'View', icon: 'eye', handler: onView, disabled: accessDisabled || !previewable },
+    { name: 'Download', icon: 'download', handler: onDownload, disabled: accessDisabled },
+    { name: 'Change', icon: 'change', handler: onChange, disabled: editDisabled },
+    { name: 'Remove', icon: 'remove', handler: onRemove, disabled: editDisabled },
+  ] as const
+  return <li className="attachment-row">
+    <span className={`attachment-file-icon attachment-kind-${kind}`}><AttachmentIcon name={kind} /></span>
+    <div className="attachment-file-details">
+      <strong className="attachment-filename" title={name}>{name}</strong>
+      <div className="attachment-meta">
+        <span title={`${bytes.toLocaleString()} bytes`}>{formatAttachmentSize(bytes)}</span>
+        <span className={`attachment-status attachment-status-${status === 'Saved' ? 'saved' : status === 'Replacement' ? 'replacement' : 'pending'}`}>
+          {status === 'Saved' && <AttachmentIcon name="check" />}{status}
+        </span>
+      </div>
+      {replaces && <span className="attachment-replaces">Replaces {replaces}</span>}
+    </div>
+    <div className="attachment-actions" role="group" aria-label={`Actions for ${name}`}>
+      {actions.map(action => <button key={action.name} type="button" className={`attachment-action attachment-action-${action.name.toLowerCase()}`}
+        aria-label={action.name === 'View' && !previewable ? `Preview unavailable for ${name}` : `${action.name} ${name}`}
+        title={action.name === 'View' && !previewable ? 'Preview not supported; use Download' : action.name}
+        disabled={action.disabled} onClick={action.handler}><AttachmentIcon name={action.icon} /><span>{action.name}</span></button>)}
+    </div>
+  </li>
 }

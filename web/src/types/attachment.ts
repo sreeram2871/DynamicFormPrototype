@@ -39,3 +39,20 @@ export function buildAttachmentChanges(
     remove: [...new Set(removed)],
   }
 }
+
+/** Mirrors the server's preview MIME allowlist. Other formats remain downloadable. */
+export function canPreviewAttachment(name: string, contentType: string): boolean {
+  const ext = name.split('.').pop()?.toLowerCase()
+  const mime = contentType.split(';')[0].trim().toLowerCase()
+  return (ext === 'pdf' && mime === 'application/pdf') ||
+    ((ext === 'jpg' || ext === 'jpeg') && mime === 'image/jpeg') ||
+    (ext === 'png' && mime === 'image/png') ||
+    (ext === 'txt' && mime === 'text/plain')
+}
+
+/** Binary size units match the existing 50 MiB limit. */
+export function formatAttachmentSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes.toLocaleString()} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
+}
