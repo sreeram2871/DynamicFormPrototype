@@ -22,8 +22,10 @@ module.exports = (_env, argv = {}) => {
     entry: './src/main.tsx',
     output: {
       path: path.join(__dirname, 'dist'),
-      filename: production ? 'assets/[name].[contenthash].js' : 'assets/[name].js',
+      filename: production ? '[name].[contenthash].js' : '[name].js',
       chunkFilename: production ? 'assets/[name].[contenthash].js' : 'assets/[name].js',
+      // Entry scripts and chunks are all relative to the same output root.
+      // Automatic publicPath must not infer an extra assets/ prefix from an entry.
       publicPath: 'auto',
       uniqueName: 'pngProject',
       clean: true,

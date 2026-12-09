@@ -10,8 +10,12 @@ const runtime: FederationRuntime = {
   origin: window.location.origin,
   getContainer: name => Object.hasOwn(window, name) ? (window as unknown as Record<string, unknown>)[name] : undefined,
   async initializeShareScope() {
+    if (typeof __webpack_init_sharing__ !== 'function' || typeof __webpack_share_scopes__ === 'undefined')
+      throw new RemoteLoadError('RUNTIME_UNAVAILABLE', 'Webpack sharing runtime is unavailable. Start the core with npm run dev:core.')
     await __webpack_init_sharing__('default')
-    return __webpack_share_scopes__.default
+    const scope = __webpack_share_scopes__.default
+    if (!scope) throw new RemoteLoadError('SHARE_SCOPE_UNAVAILABLE', 'Webpack default share scope is unavailable.')
+    return scope
   },
   loadScript(url) {
     return new Promise((resolve, reject) => {
@@ -27,7 +31,7 @@ const runtime: FederationRuntime = {
       }
       const timeout = window.setTimeout(() => finish(new RemoteLoadError('TIMEOUT', 'Remote entry timed out.')), 15000)
       script.onload = () => finish()
-      script.onerror = () => finish(new RemoteLoadError('SCRIPT_ERROR', 'Remote entry could not be loaded.'))
+      script.onerror = () => finish(new RemoteLoadError('SCRIPT_ERROR', 'Remote entry could not be loaded: ' + url))
       document.head.appendChild(script)
     })
   },

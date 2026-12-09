@@ -32,8 +32,10 @@ module.exports = async (_env, argv = {}) => {
     },
     output: {
       path: path.join(__dirname, 'dist-core'),
-      filename: production ? 'assets/[name].[contenthash].js' : 'assets/[name].js',
+      filename: production ? '[name].[contenthash].js' : '[name].js',
       chunkFilename: production ? 'assets/[name].[contenthash].js' : 'assets/[name].js',
+      // Entry scripts and chunks are all relative to the same output root.
+      // Automatic publicPath must not infer an extra assets/ prefix from an entry.
       publicPath: 'auto',
       uniqueName: 'dynamicFormCore',
       clean: true,

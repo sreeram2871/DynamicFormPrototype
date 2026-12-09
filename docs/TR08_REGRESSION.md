@@ -19,3 +19,14 @@ All build/browser/database checks are pending unless separately evidenced. Run a
 | Regression | TR-01–05 dynamic API, validation, components, grid, persistence; Gateway; TR-06 streaming; TR-07 attachments |
 
 Known limitations: project rule is client-only, tenant selection is not authorization, remote assets are public on local servers, synthetic draft/approval is not persisted, no enterprise monitoring. Build and lockfile verification require npm access; SQL and .NET tests require local environment.
+
+## Phase 18 UI refinement acceptance (pending live verification)
+- Normal Webpack URL resolves configured tenant without query flags or test links.
+- Run Update-TR08-BusinessUI.sql twice; one CustomerSummary row and correct placements.
+- PNG Order details appears before Save; no welcome/debug labels or outside-form panel.
+- Approval navigation retains form values, pending attachments and grids; return to form.
+- Customer B summary reflects current core values; tenant 1 has no project sections.
+- Stop remote, inspect one section-level error and console cause; restart and retry without losing draft.
+- Metadata failure prevents save; retry restores configuration; missing remote validator blocks save.
+- Rebuild host/remote and verify initial/chunk URLs never incorrectly repeat assets/.
+- Verify original Vite workflow and all TR-01 through TR-07 behavior.

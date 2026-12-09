@@ -239,3 +239,19 @@ From repository root after dependencies are installed:
 npx serve publish/core -l 5173
 ```
 Stop the dev servers first. Run `database/Activate-TR08-PublishedProjects.sql` only after the versioned assets exist. Use the opt-in form URL with the API/Gateway running. To publish a new remote version, build/publish just that project with a new version, insert its ProjectMaster row and copy the corresponding extension rows, then activate it via a transaction. Compare the core file hashes before and after remote publication. A full page reload is required to switch versions. Restore the previous active row for rollback; do not delete old files. The static server is a local demonstration and does not protect tenant assets.
+
+## Phase 18 — Business workspace (supersedes earlier opt-in instructions)
+Use the normal core Webpack URL http://localhost:5173/ (or /?static=false).
+Set VITE_TENANT_ID in web/.env.local before starting the core; tenant identity
+is still a local simulation, not authentication. The old extensions and demoTenant
+query parameters are no longer needed or used to select a tenant. Vite remains
+core-only. Apply database/Update-TR08-BusinessUI.sql after the original TR-08
+seed, including for an existing database. Restart the business API and rebuild
+both host and remotes to consume the new metadata and exports. Only explicitly
+placed components/pages render; hidden or unplaced exposures are not business UI.
+If metadata loading fails, retry without discarding the form; saving is blocked
+until project configuration resolves. Remote module failures log details in the
+browser console. Retry reloads a section; a version or container initialization
+conflict may require a full page reload. Use synthetic data only. Order estimates
+and approval status remain non-persistent; this change does not extend the save
+contract. The separate federation diagnostic page remains available.

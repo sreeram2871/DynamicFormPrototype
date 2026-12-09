@@ -45,7 +45,8 @@ export class RemoteLoader {
     if (!candidate || typeof candidate.init !== 'function' || typeof candidate.get !== 'function')
       throw new RemoteLoadError('INVALID_CONTAINER', 'Remote container is missing or invalid.')
     const container = candidate as RemoteContainer
-    await container.init(scope)
+    try { await container.init(scope) }
+    catch (cause) { throw new RemoteLoadError('CONTAINER_INIT_FAILED', 'Unable to initialize ' + remote.containerName + ': ' + String(cause)) }
     return container
   }
 
