@@ -1,4 +1,7 @@
 import { Component, useState } from 'react'
+import { remoteLoader } from '../federation/federationRuntime'
+import { demoProject } from '../extensions/demoProject'
+import { findExtension } from '../extensions/metadata'
 import type { ComponentType, FormEvent, ReactNode } from 'react'
 
 /** Contains rendering failures from the optional remote component. */
@@ -36,10 +39,11 @@ export function FederationDemo() {
     setLoading(true)
     setComponentError('')
     try {
-      const module = await import('pngProject/WelcomeComponent')
-      if (typeof module.default !== 'function') throw new Error('Expected a component function.')
+      const extension = findExtension(demoProject, 'WELCOME_UI', 'Component')
+      const component = await remoteLoader.getModuleExport(demoProject, extension.module, extension.exportName)
+      if (typeof component !== 'function') throw new Error('Expected a component function.')
       // The updater returns the component, rather than invoking it as a state updater.
-      setRemoteWelcome(() => module.default)
+      setRemoteWelcome(() => component as ComponentType)
     } catch (error) {
       console.error('Unable to load remote component.', error)
       setComponentError('Unable to load P&G component. Check the remote server and reload to retry.')
@@ -62,7 +66,9 @@ export function FederationDemo() {
 
     setExecuting(true)
     try {
-      const { multiplyByTwo } = await import('pngProject/SampleMethods')
+      const extension = findExtension(demoProject, 'MULTIPLY_VALUE', 'Method')
+      const multiplyByTwo = await remoteLoader.getModuleExport(demoProject, extension.module, extension.exportName)
+      if (typeof multiplyByTwo !== 'function') throw new Error('Expected a method.')
       const calculated = multiplyByTwo(value)
       if (!Number.isFinite(calculated)) {
         setMethodError('The result exceeds the supported numeric range.')
@@ -80,7 +86,7 @@ export function FederationDemo() {
   return (
     <main className="federation-demo">
       <header>
-        <p>TR-08 / Phase 3 — local demonstration</p>
+        <p>TR-08 / Runtime federation demonstration</p>
         <h1>Core Host — Module Federation</h1>
         <p>The core loads project modules from the independent P&G application.</p>
         <a href="./">Return to existing Dynamic Form</a>

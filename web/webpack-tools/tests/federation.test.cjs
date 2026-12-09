@@ -3,11 +3,9 @@ const assert = require('node:assert/strict')
 const host = require('../../webpack/federation.config.cjs')
 const locked = require('../../package-lock.json').packages
 
-test('host maps only the local PNG demo container', () => {
+test('host has no build-time remote mapping', () => {
   assert.equal(host.name, 'dynamicFormCore')
-  assert.deepEqual(host.remotes, {
-    pngProject: 'pngProject@http://localhost:3001/remoteEntry.js',
-  })
+  assert.equal(host.remotes, undefined)
 })
 
 test('host uses strict singleton React and React DOM including JSX/client entries', () => {
