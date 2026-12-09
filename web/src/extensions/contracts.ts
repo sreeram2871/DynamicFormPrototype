@@ -11,6 +11,9 @@ export interface ExtensionDefinition {
   event?: EventType
   fieldKey?: string
   allowedUpdates?: string[]
+  draftFields?: { key: string; defaultValue: string; editable: boolean }[]
+  actionKey?: string
+  invalidates?: string[]
   placement?: 'afterFields' | 'beforeSave' | 'navigation' | 'hidden'
   displayOrder?: number
 }

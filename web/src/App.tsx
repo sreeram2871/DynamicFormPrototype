@@ -84,12 +84,12 @@ function App() {
   // Webpack automatically resolves the configured tenant's business modules.
   // The original Vite workflow remains independent of federation.
   const extensionMode = document.documentElement.dataset.federation === 'enabled'
-  const extensions = useProjectExtensions(extensionMode)
+  const [config, setConfig] = useState<FormConfig | null>(null)
+  const [values, setValues] = useState<FormValues>({})
+  const extensions = useProjectExtensions(extensionMode, !!config, values)
   const [activePage, setActivePage] = useState('')
   const pages = extensionsAt(extensions.project, 'navigation')
   const selectedPage = pages.find(page => page.code === activePage)
-  const [config, setConfig] = useState<FormConfig | null>(null)
-  const [values, setValues] = useState<FormValues>({})
   const [gridValues, setGridValues] = useState<GridValues>({})
   const gridValuesRef = useRef<GridValues>({})
   const [visibleDynamicFields, setVisibleDynamicFields] = useState<DynamicFieldConfig[]>([])
@@ -299,6 +299,7 @@ function App() {
    */
   function handleDeleteGridRow(gridKey: string, rowId: string) {
     if (savingRef.current) return
+    if (extensionMode) extensions.invalidateReview()
     gridValuesRef.current = removeGridRow(gridValuesRef.current, gridKey, rowId)
     setGridValues(gridValuesRef.current)
     setNotice(null)
@@ -315,6 +316,7 @@ function App() {
    */
   function handleSaveGridRow(gridKey: string, row: GridRow, editing: boolean) {
     if (!config || savingRef.current) throw new Error('The form is currently saving.')
+    if (extensionMode) extensions.invalidateReview()
     gridValuesRef.current = saveLocalGridRow(config, gridValuesRef.current, gridKey, row, editing)
     setGridValues(gridValuesRef.current)
     setNotice(null)
@@ -375,7 +377,7 @@ function App() {
       setSaveAttempted(false)
       setServerErrors({})
       setNotice({ kind: 'success', text: 'Saved successfully.' })
-      if (extensionMode) extensions.afterSave()
+      if (extensionMode) await extensions.afterSave(valuesRef.current)
     } catch (e) {
       if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
         const field = e.problem.field ?? (e.problem.code === 'INVALID_STUDENT_STATUS' ? 'studentStatus' : e.problem.code === 'CATEGORY_NOT_FOUND' ? 'category' : e.problem.code === 'DEPENDENT_OPTION_PARENT_MISMATCH' ? 'categoryDependentOptionId' : undefined)

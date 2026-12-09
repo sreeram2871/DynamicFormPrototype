@@ -1,7 +1,14 @@
+import { useEffect, useState } from 'react'
 import type { RemoteComponentProps } from '../contracts'
 
-export default function DiscountPanel({ context, onChange }: RemoteComponentProps) {
+export default function DiscountPanel({ context, onChange, onAction, events }: RemoteComponentProps) {
   const values = context.formData
+  const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    const offSave = events.subscribe('form:saved', () => setSaved(true))
+    const offChange = events.subscribe('form:valuesChanged', () => setSaved(false))
+    return () => { offSave(); offChange() }
+  }, [events])
   return <>
     <div className="order-fields">
       <div className="field">
@@ -20,6 +27,8 @@ export default function DiscountPanel({ context, onChange }: RemoteComponentProp
       <div><dt>Discount amount</dt><dd>{values.discountAmount || '—'}</dd></div>
       <div><dt>Net amount</dt><dd>{values.netAmount || '—'}</dd></div>
     </dl>
+    <button type="button" className="workspace-secondary" onClick={() => onAction('recalculateOrder')}>Recalculate</button>
+    {saved && <p role="status">Record saved.</p>}
     <small className="muted">Order estimates are not included in the saved record.</small>
   </>
 }

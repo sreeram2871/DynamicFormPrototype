@@ -3,8 +3,10 @@ using Microsoft.Data.SqlClient;
 
 namespace DynamicForm.Api.Services;
 
+public sealed record ProjectDraftFieldDto(string Key, string DefaultValue, bool Editable);
 public sealed record ProjectExtensionDto(string Code, string Type, string Module, string ExportName,
-    string Label, string? Event, string? FieldKey, string[]? AllowedUpdates, string? Placement, int? DisplayOrder);
+    string Label, string? Event, string? FieldKey, string[]? AllowedUpdates, string? Placement, int? DisplayOrder,
+    List<ProjectDraftFieldDto>? DraftFields, string? ActionKey, string[]? Invalidates);
 public sealed record ProjectConfigDto(int TenantId, string ProjectCode, string ContainerName,
     string RemoteEntryPath, string Version, int ContractVersion, List<ProjectExtensionDto> Extensions);
 
@@ -42,8 +44,12 @@ public sealed class ProjectConfigurationService(IConfiguration configuration)
                 ? updates.Deserialize<string[]>() : null;
             var placement = root.TryGetProperty("placement", out var location) ? location.GetString() : null;
             int? displayOrder = root.TryGetProperty("displayOrder", out var order) ? order.GetInt32() : null;
+            var draftFields = root.TryGetProperty("draftFields", out var fields)
+                ? fields.Deserialize<List<ProjectDraftFieldDto>>(new JsonSerializerOptions(JsonSerializerDefaults.Web)) : null;
+            var actionKey = root.TryGetProperty("actionKey", out var action) ? action.GetString() : null;
+            var invalidates = root.TryGetProperty("invalidates", out var invalidation) ? invalidation.Deserialize<string[]>() : null;
             project.Extensions.Add(new(reader.GetString(5), reader.GetString(6), reader.GetString(7),
-                reader.GetString(8), reader.GetString(9), eventName, fieldKey, allowed, placement, displayOrder));
+                reader.GetString(8), reader.GetString(9), eventName, fieldKey, allowed, placement, displayOrder, draftFields, actionKey, invalidates));
         }
         return project;
     }

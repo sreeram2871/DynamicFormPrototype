@@ -8,7 +8,7 @@ function stringMap(value: unknown): value is Record<string, string> {
 }
 
 /** Validates remote results and limits field updates to the configured draft fields. */
-export function validateResult(raw: unknown, extension: ExtensionDefinition): ExtensionResult {
+export function validateResult(raw: unknown, extension: ExtensionDefinition, draftKeys: readonly string[]): ExtensionResult {
   if (!raw || typeof raw !== 'object') throw new Error('Invalid extension result.')
   const result = raw as ExtensionResult
   if (typeof result.success !== 'boolean' ||
@@ -16,7 +16,7 @@ export function validateResult(raw: unknown, extension: ExtensionDefinition): Ex
       (result.validationErrors !== undefined && !stringMap(result.validationErrors)) ||
       (result.fieldUpdates !== undefined && (!stringMap(result.fieldUpdates) ||
         Object.keys(result.fieldUpdates).some(key => !extension.allowedUpdates?.includes(key) ||
-          !['discountAmount', 'netAmount'].includes(key)))))
+          !draftKeys.includes(key)))))
     throw new Error('Invalid extension result or unauthorized field update.')
   return result
 }
@@ -31,7 +31,7 @@ export async function executeMethod(loader: RemoteLoader, project: ProjectConfig
       (async () => {
         const method = await loader.getModuleExport(project, extension.module, extension.exportName)
         if (typeof method !== 'function') throw new Error('Configured export is not a method.')
-        return validateResult(await method(context), extension)
+        return validateResult(await method(context), extension, project.extensions.flatMap(e => (e.draftFields ?? []).map(f => f.key)))
       })(),
       new Promise<never>((_, reject) => { timeout = setTimeout(() => reject(new Error('Extension timed out.')), 20000) }),
     ])

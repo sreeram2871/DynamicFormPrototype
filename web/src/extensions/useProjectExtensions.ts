@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { getProjectConfig, getPrototypeTenantId } from '../api/formApi'
 import type { EventType, ProjectConfig } from './contracts'
 import { resolveProject } from './metadata'
@@ -6,109 +6,156 @@ import { buildContext } from './ContextBuilder'
 import { executeMethod } from './MethodExecutor'
 import { remoteLoader } from '../federation/federationRuntime'
 import { EventBus } from './EventBus'
+import { boundMethods, createDraft, isEditable, invalidateDraft } from './draftState'
 
-const initialDraft = { orderAmount: '10000', customerType: 'Retail', discountAmount: '', netAmount: '' }
-
-/** Optional extension orchestration; ordinary form startup does not fetch project metadata. */
-export function useProjectExtensions(enabled: boolean) {
+/** Coordinates configured lifecycle methods without modifying core persistence. */
+export function useProjectExtensions(enabled: boolean, formReady: boolean, values: Record<string,string>) {
   const [project, setProject] = useState<ProjectConfig | null>(null)
-  const [ready, setReady] = useState(!enabled)
+  const [metadataReady, setMetadataReady] = useState(!enabled)
+  const [initialized, setInitialized] = useState(false)
   const [error, setError] = useState('')
   const [methodError, setMethodError] = useState('')
-  const [configurationAttempt, setConfigurationAttempt] = useState(0)
-  const [draft, setDraft] = useState<Record<string, string>>(initialDraft)
-  const draftRef = useRef<Record<string, string>>({ ...initialDraft })
+  const [attempt, setAttempt] = useState(0)
+  const [draft, setDraft] = useState<Record<string,string>>({})
+  const draftRef = useRef<Record<string,string>>({})
+  const latest = useRef(values)
+  useEffect(() => { latest.current = values }, [values])
   const revision = useRef(0)
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const [eventMessage, setEventMessage] = useState('')
   const [bus] = useState(() => new EventBus())
+  const ready = !enabled || (metadataReady && initialized)
+
   useEffect(() => {
     if (!enabled) return
     let active = true
-    setReady(false)
+    setMetadataReady(false)
+    setInitialized(false)
+    setProject(null)
     setError('')
+    setMethodError('')
+    setEventMessage('')
+    setDraft({})
+    draftRef.current = {}
+    busyRef.current = false
+    setBusy(false)
     void getProjectConfig().then(raw => {
       const resolved = resolveProject(raw, getPrototypeTenantId())
       if (resolved) remoteLoader.validateRemotePath(resolved)
-      if (active) { setProject(resolved); setReady(true) }
+      if (active) { setProject(resolved); setMetadataReady(true) }
     }).catch(cause => {
       console.error('[Project configuration] Load failed', cause)
       if (active) setError('Some workspace information is unavailable. Retry to continue.')
     })
     return () => { active = false; revision.current++ }
-  }, [enabled, configurationAttempt])
-  useEffect(() => {
-    const off = bus.subscribe('project:approvalCompleted', detail => setEventMessage(detail.status === 'approved' ? 'Review marked approved for this session. Not saved.' : ''))
-    return off
-  }, [bus])
+  }, [enabled, attempt])
+  useEffect(() => bus.subscribe('project:approvalCompleted', detail =>
+    setEventMessage(detail.status === 'approved' ? 'Review marked approved for this session. Not saved.' : '')
+  ), [bus])
 
-  async function dispatch(type: EventType, values: Record<string, string>, fieldKey?: string,
-    previousValue?: string, currentValue?: string) {
-    if (!project) return
-    const methods = project.extensions.filter(e => e.type === 'Method' && e.event === type &&
-      (!e.fieldKey || e.fieldKey === fieldKey))
+  const dispatch = useCallback(async (current: ProjectConfig, type: EventType,
+    core: Record<string,string>, key?: string, previous?: string, value?: string) => {
+    const methods = boundMethods(current,type,key)
     if (!methods.length) return
     const request = ++revision.current
     busyRef.current = true
     setBusy(true)
     setMethodError('')
+    let next = invalidateDraft(draftRef.current, methods.flatMap(e => e.invalidates ?? []))
+    draftRef.current = next
+    setDraft(next)
     try {
-      let next = { ...draftRef.current }
       for (const method of methods) {
-        const result = await executeMethod(remoteLoader, project, method,
-          buildContext(project, { ...values, ...next }, type, fieldKey, previousValue, currentValue))
+        const result = await executeMethod(remoteLoader,current,method,
+          buildContext(current,{...next,...core},type,type === 'onChange' ? key : undefined,
+            previous,value,type === 'onClick' ? key : undefined))
         if (request !== revision.current) return
-        if (!result.success) {
-          setMethodError(result.message ?? 'Check the order details.')
-          return
-        }
-        next = { ...next, ...result.fieldUpdates }
+        if (!result.success || Object.keys(result.validationErrors ?? {}).length)
+          throw new Error(result.message || Object.values(result.validationErrors ?? {}).join(' ') || 'Unable to update details.')
+        next = {...next,...result.fieldUpdates}
       }
+      if (request !== revision.current) return
       draftRef.current = next
       setDraft(next)
-      bus.publish('project:calculationCompleted', { status: 'completed' })
-    } catch (e) {
-      console.error('[Project calculation] Failed', e)
-      if (request === revision.current) setMethodError('Unable to calculate totals. Change the order details to retry.')
+      bus.publish('project:calculationCompleted',{status:'completed',event:type})
+    } catch (cause) {
+      console.error('[Project method] Failed',cause)
+      if (request === revision.current) setMethodError('Unable to update the details. Please try again.')
+      if (type === 'onLoad') throw cause
+    } finally {
+      if (request === revision.current) { busyRef.current = false; setBusy(false) }
     }
-    finally { if (request === revision.current) { busyRef.current = false; setBusy(false) } }
-  }
+  }, [bus])
 
-  function changeDraft(key: string, value: string, values: Record<string, string>) {
-    if (!['orderAmount', 'customerType'].includes(key)) return
-    const previous = draftRef.current[key]
-    draftRef.current = { ...draftRef.current, [key]: value, discountAmount: '', netAmount: '' }
+  useEffect(() => {
+    if (!enabled || !metadataReady || !formReady) return
+    if (!project) { setInitialized(true); return }
+    let active = true
+    const timer = setTimeout(() => {
+      if (!active) return
+      void (async () => {
+        try {
+          const initial = createDraft(project,latest.current)
+          draftRef.current = initial
+          setDraft(initial)
+          await dispatch(project,'onLoad',latest.current)
+          if (active) setInitialized(true)
+        } catch (cause) {
+          console.error('[Project initialization] Failed',cause)
+          if (active) setError('Some workspace information is unavailable. Retry to continue.')
+        }
+      })()
+    },0)
+    return () => { active = false; clearTimeout(timer); revision.current++ }
+  }, [enabled, metadataReady, formReady, project, dispatch])
+
+  function changeDraft(key: string, value: string, core: Record<string,string>) {
+    if (!ready || !project || !isEditable(project,key) || Object.hasOwn(core,key) || typeof value !== 'string' || value.length > 1000) return
+    const previous = draftRef.current[key] ?? ''
+    if (previous === value) return
+    setEventMessage('')
+    draftRef.current = {...draftRef.current,[key]:value}
     setDraft(draftRef.current)
-    bus.publish('form:valuesChanged', { fieldKey: key, previousValue: previous ?? '', currentValue: value })
-    void dispatch('onChange', values, key, previous, value)
+    bus.publish('form:valuesChanged',{fieldKey:key,previousValue:previous,currentValue:value})
+    void dispatch(project,'onChange',core,key,previous,value)
   }
-
-  async function beforeSave(values: Record<string, string>) {
+  async function beforeSave(core: Record<string,string>) {
     if (!enabled) return
-    if (!ready || busyRef.current) throw new Error('Project configuration or calculation is not ready.')
+    if (!ready || busyRef.current) throw new Error('Please wait until the form is ready.')
     if (!project) return
-    for (const method of project.extensions.filter(e => e.type === 'Method' && e.event === 'beforeSave')) {
+    for (const method of boundMethods(project,'beforeSave')) {
       let result
       try {
-        result = await executeMethod(remoteLoader, project, method,
-          buildContext(project, { ...values, ...draftRef.current }, 'beforeSave'))
+        result = await executeMethod(remoteLoader,project,method,buildContext(project,{...draftRef.current,...core},'beforeSave'))
       } catch (cause) {
-        console.error('[Project validation] Failed', cause)
+        console.error('[Project validation] Failed',cause)
         throw new Error('Unable to verify the form. Please try saving again.')
       }
       if (!result.success || Object.keys(result.validationErrors ?? {}).length)
-        throw new Error(Object.values(result.validationErrors ?? {}).join(' ') || result.message || 'Project validation failed.')
+        throw new Error(Object.values(result.validationErrors ?? {}).join(' ') || result.message || 'Additional validation failed.')
     }
   }
-
-  return { project, ready, error, methodError, draft, busy, eventMessage, bus, changeDraft, beforeSave,
-    retryConfiguration() { setConfigurationAttempt(value => value + 1) },
-    onCoreChange(key: string, previous: string, value: string, values: Record<string, string>) {
-      if (!project) return
-      bus.publish('form:valuesChanged', { fieldKey: key, previousValue: previous, currentValue: value })
-      void dispatch('onChange', values, key, previous, value)
+  return {project,ready,error,methodError,draft,busy,eventMessage,bus,changeDraft,beforeSave,
+    retryConfiguration() { setAttempt(n => n+1) },
+    invalidateReview() { setEventMessage('') },
+    onAction(key: string, core: Record<string,string>) {
+      if (!ready || !project || busyRef.current) return
+      setEventMessage('')
+      void dispatch(project,'onClick',core,key)
     },
-    afterSave() { if (project) bus.publish('form:saved', { status: 'saved' }) },
+    onCoreChange(key: string, previous: string, value: string, core: Record<string,string>) {
+      if (previous === value) return
+      setEventMessage('')
+      if (!ready || !project) return
+      bus.publish('form:valuesChanged',{fieldKey:key,previousValue:previous,currentValue:value})
+      void dispatch(project,'onChange',core,key,previous,value)
+    },
+    async afterSave(core: Record<string,string>) {
+      if (!project) return
+      setEventMessage('')
+      bus.publish('form:saved',{status:'saved'})
+      await dispatch(project,'afterSave',core)
+    },
   }
 }

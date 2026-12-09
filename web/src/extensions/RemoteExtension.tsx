@@ -1,11 +1,14 @@
 import { Component, useEffect, useState } from 'react'
 import type { ComponentType, ErrorInfo, ReactNode } from 'react'
 import type { ExtensionContext, ExtensionDefinition, ProjectConfig } from './contracts'
+import type { ProjectEvents } from '../../../packages/extension-contracts/index.ts'
 import { remoteLoader } from '../federation/federationRuntime'
 
 type Props = {
   context: ExtensionContext
   onChange: (key: string, value: string) => void
+  onAction: (key: string) => void
+  events: ProjectEvents
   publish: (type: string, detail: Record<string, string>) => void
 }
 type LoadedSection = { definition: ExtensionDefinition; View: ComponentType<Props> }

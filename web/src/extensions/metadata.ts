@@ -1,6 +1,6 @@
 import type { ExtensionDefinition, ProjectConfig } from './contracts'
 const events = new Set(['onLoad','onChange','onClick','beforeSave','afterSave'])
-const token = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(v)
+const token = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(v) && !['constructor','prototype','__proto__'].includes(v)
 function object(v: unknown): v is Record<string, unknown> { return !!v && typeof v === 'object' && !Array.isArray(v) }
 
 /** Rejects inconsistent metadata before any remote code is requested. */
@@ -12,6 +12,7 @@ export function resolveProject(raw: unknown, tenantId: number): ProjectConfig | 
       !/^\d+\.\d+\.\d+$/.test(raw.version) || !Array.isArray(raw.extensions) || raw.extensions.length > 50)
     throw new Error('Invalid project configuration.')
   const codes = new Set<string>()
+  const keys = new Set<string>()
   for (const e of raw.extensions) {
     if (!object(e) || !token(e.code) || codes.has(e.code) ||
         typeof e.type !== 'string' || !['Component','Method','Page'].includes(e.type) ||
@@ -26,9 +27,24 @@ export function resolveProject(raw: unknown, tenantId: number): ProjectConfig | 
           e.type === 'Method')) ||
         (e.displayOrder !== undefined && (typeof e.displayOrder !== 'number' || !Number.isInteger(e.displayOrder) || e.displayOrder < 0 || e.displayOrder > 10000)))
       throw new Error('Invalid extension configuration.')
+    if (e.event === 'onClick' && !token(e.actionKey)) throw new Error('Missing action binding.')
+    if (e.actionKey !== undefined && e.event !== 'onClick') throw new Error('Invalid action binding.')
+    if (e.invalidates !== undefined && (e.type !== 'Method' || !Array.isArray(e.invalidates) || !e.invalidates.every(token))) throw new Error('Invalid draft invalidation.')
+    if (e.draftFields !== undefined) {
+      if (e.type !== 'Component' || !Array.isArray(e.draftFields) || e.draftFields.length > 100) throw new Error('Invalid draft definitions.')
+      for (const field of e.draftFields) {
+        if (!object(field) || !token(field.key) || keys.has(field.key) || typeof field.defaultValue !== 'string' || field.defaultValue.length > 1000 || typeof field.editable !== 'boolean') throw new Error('Invalid or duplicate draft field.')
+        keys.add(field.key)
+      }
+    }
     codes.add(e.code)
   }
-  return raw as unknown as ProjectConfig
+  const project = raw as unknown as ProjectConfig
+  for (const e of project.extensions) {
+    if ([...(e.allowedUpdates ?? []), ...(e.invalidates ?? [])].some(key => !keys.has(key))) throw new Error('Undeclared draft field.')
+    if (e.event === 'beforeSave' && e.allowedUpdates?.length) throw new Error('Validation cannot modify draft fields.')
+  }
+  return project
 }
 export function findExtension(project: ProjectConfig, code: string, type: ExtensionDefinition['type']): ExtensionDefinition {
   const extension = project.extensions.find(e => e.code === code && e.type === type)
