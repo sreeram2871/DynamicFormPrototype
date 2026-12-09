@@ -20,6 +20,9 @@ const runtime: FederationRuntime = {
   loadScript(url) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script')
+      // Cross-origin classic scripts must use CORS to satisfy remote resource policy.
+      if (new URL(url, window.location.href).origin !== window.location.origin)
+        script.crossOrigin = 'anonymous'
       script.src = url
       script.async = true
       const finish = (error?: Error) => {

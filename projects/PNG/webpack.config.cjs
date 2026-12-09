@@ -27,6 +27,7 @@ module.exports = (_env, argv = {}) => {
       // Entry scripts and chunks are all relative to the same output root.
       // Automatic publicPath must not infer an extra assets/ prefix from an entry.
       publicPath: 'auto',
+      crossOriginLoading: 'anonymous',
       uniqueName: 'pngProject',
       clean: true,
     },
@@ -68,6 +69,8 @@ module.exports = (_env, argv = {}) => {
     devServer: {
       host: 'localhost',
       port: 3001,
+      // Explicitly allow the local core without disabling CORP.
+      headers: { 'Access-Control-Allow-Origin': 'http://localhost:5173' },
       static: false,
       hot: false,
       liveReload: true,
