@@ -5,6 +5,7 @@ import { resolveProject } from './metadata'
 import { buildContext } from './ContextBuilder'
 import { executeMethod } from './MethodExecutor'
 import { requiresReload } from '../federation/RemoteLoadError'
+import { startupFailureMessage } from './startupRecovery'
 import { remoteLoader } from '../federation/federationRuntime'
 import { EventBus } from './EventBus'
 import { boundMethods, createDraft, isEditable, invalidateDraft } from './draftState'
@@ -14,6 +15,10 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
   const [project, setProject] = useState<ProjectConfig | null>(null)
   const [metadataReady, setMetadataReady] = useState(!enabled)
   const [initialized, setInitialized] = useState(false)
+  const [draftReady, setDraftReady] = useState(false)
+  const [startupError, setStartupError] = useState('')
+  const [startupAttempt, setStartupAttempt] = useState(0)
+  const initializedDraftProject = useRef<ProjectConfig | null>(null)
   const [error, setError] = useState('')
   const [methodError, setMethodError] = useState('')
   const [reloadRequired, setReloadRequired] = useState(false)
@@ -34,6 +39,9 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
     let active = true
     setMetadataReady(false)
     setInitialized(false)
+    setDraftReady(false)
+    setStartupError('')
+    initializedDraftProject.current = null
     setProject(null)
     setError('')
     setMethodError('')
@@ -65,15 +73,22 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
     busyRef.current = true
     setBusy(true)
     setMethodError('')
+    setReloadRequired(false)
     const updates: Record<string,string> = {}
     let next = invalidateDraft(draftRef.current, methods.flatMap(e => e.invalidates ?? []))
     draftRef.current = next
     setDraft(next)
     try {
       for (const method of methods) {
-        const result = await executeMethod(remoteLoader,current,method,
-          buildContext(current,{...next,...core},type,type === 'onChange' ? key : undefined,
-            previous,value,type === 'onClick' ? key : undefined))
+        let result
+        try {
+          result = await executeMethod(remoteLoader,current,method,
+            buildContext(current,{...next,...core},type,type === 'onChange' ? key : undefined,
+              previous,value,type === 'onClick' ? key : undefined))
+        } catch (cause) {
+          console.error('[Project method] Invocation failed', { project: current.projectCode, version: current.version, event: type, extension: method.code, module: method.module, exportName: method.exportName, remote: current.remoteEntryPath }, cause)
+          throw cause
+        }
         if (request !== revision.current) return
         if (!result.success || Object.keys(result.validationErrors ?? {}).length)
           throw new Error(result.message || Object.values(result.validationErrors ?? {}).join(' ') || 'Unable to update details.')
@@ -89,7 +104,7 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
       console.error('[Project method] Failed',cause)
       if (request === revision.current) {
         setReloadRequired(requiresReload(cause))
-        setMethodError(requiresReload(cause) ? 'Reload the page to restore additional details.' : 'Unable to update the details. Please try again.')
+        if (type !== 'onLoad') setMethodError(requiresReload(cause) ? 'Reload the page to restore additional details.' : 'Unable to update the details. Please try again.')
       }
       if (type === 'onLoad') throw cause
     } finally {
@@ -99,35 +114,44 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
 
   useEffect(() => {
     if (!enabled || !metadataReady || !formReady) return
-    if (!project) { setInitialized(true); return }
+    if (!project) { setInitialized(true); setDraftReady(true); return }
     let active = true
     const timer = setTimeout(() => {
       if (!active) return
       void (async () => {
         try {
-          const initial = createDraft(project,latest.current)
-          draftRef.current = initial
-          setDraft(initial)
+          if (initializedDraftProject.current !== project) {
+            const initial = createDraft(project,latest.current)
+            draftRef.current = initial
+            setDraft(initial)
+            initializedDraftProject.current = project
+            setDraftReady(true)
+          }
+          setStartupError('')
           await dispatch(project,'onLoad',latest.current)
           if (active) setInitialized(true)
         } catch (cause) {
           console.error('[Project initialization] Failed',cause)
-          if (active) { setReloadRequired(requiresReload(cause)); setError('Some workspace information is unavailable. Retry to continue.') }
+          if (active) {
+            setReloadRequired(requiresReload(cause))
+            if (initializedDraftProject.current === project) setStartupError(startupFailureMessage(cause))
+            else setError('Additional field configuration conflicts with the form. Retry after correcting the configuration.')
+          }
         }
       })()
     },0)
     return () => { active = false; clearTimeout(timer); revision.current++ }
-  }, [enabled, metadataReady, formReady, project, dispatch])
+  }, [enabled, metadataReady, formReady, project, dispatch, startupAttempt])
 
   function changeDraft(key: string, value: string, core: Record<string,string>) {
-    if (!ready || !project || !isEditable(project,key) || Object.hasOwn(core,key) || typeof value !== 'string' || value.length > 1000) return
+    if (!draftReady || (!ready && busyRef.current) || !project || !isEditable(project,key) || Object.hasOwn(core,key) || typeof value !== 'string' || value.length > 1000) return
     const previous = draftRef.current[key] ?? ''
     if (previous === value) return
     setEventMessage('')
     draftRef.current = {...draftRef.current,[key]:value}
     setDraft(draftRef.current)
     bus.publish('form:valuesChanged',{fieldKey:key,previousValue:previous,currentValue:value})
-    void dispatch(project,'onChange',core,key,previous,value)
+    if (ready) void dispatch(project,'onChange',core,key,previous,value)
   }
   async function beforeSave(core: Record<string,string>) {
     if (!enabled) return
@@ -145,10 +169,14 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
         throw new Error(Object.values(result.validationErrors ?? {}).join(' ') || result.message || 'Additional validation failed.')
     }
   }
-  return {project,ready,error,methodError,reloadRequired,draft,busy,eventMessage,bus,changeDraft,beforeSave,
+  return {project,ready,draftReady,startupError,error,methodError,reloadRequired,draft,busy,eventMessage,bus,changeDraft,beforeSave,
     retryConfiguration() {
       if (reloadRequired) { if (window.confirm('Reload and discard unsaved changes?')) window.location.reload() }
       else setAttempt(n => n+1)
+    },
+    retryStartup() {
+      if (reloadRequired) { if (window.confirm('Reload and discard unsaved changes?')) window.location.reload() }
+      else if (!busyRef.current) { setStartupError(''); setStartupAttempt(n => n+1) }
     },
     invalidateReview() { setEventMessage('') },
     onAction(key: string, core: Record<string,string>) {

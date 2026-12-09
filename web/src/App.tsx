@@ -409,9 +409,15 @@ function App() {
             disabled={saving || addressEditorOpen || uploadOpen} onClick={() => setActivePage(page.code)}>{page.label}</button>)}
         </nav>}
       </header>}
-      {extensionMode && !extensions.ready && <div className="workspace-unavailable" role={extensions.error ? 'alert' : 'status'}>
+      {extensionMode && !extensions.ready && !extensions.draftReady && <div className="workspace-unavailable" role={extensions.error ? 'alert' : 'status'}>
         {extensions.error || 'Loading workspace…'}
         {extensions.error && <button className="workspace-secondary" type="button" onClick={extensions.retryConfiguration}>{extensions.reloadRequired ? 'Reload page' : 'Retry'}</button>}
+      </div>}
+      {extensionMode && extensions.startupError && <div className="workspace-unavailable" role="alert">
+        <strong>{extensions.startupError}</strong>
+        <p>Your form values are retained. Complete initialization before saving.</p>
+        {extensions.reloadRequired && <p>Reloading discards unsaved changes.</p>}
+        <button className="workspace-secondary" type="button" disabled={extensions.busy} onClick={extensions.retryStartup}>{extensions.reloadRequired ? 'Reload page' : 'Retry initialization'}</button>
       </div>}
       <div hidden={!!selectedPage}>
       <AttachmentPanel
