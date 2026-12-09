@@ -115,6 +115,55 @@ React DOM and TypeScript are aligned to the versions in the core's existing
 lockfile. Webpack dependency ranges still require registry/install validation.
 The preview is synthetic and has no authentication or real customer data.
 
+## TR-08 Phase 3 — local Module Federation connection
+
+Phase 3 exposes the existing PNG component and method as
+`./WelcomeComponent` and `./SampleMethods` from the `pngProject` container.
+The core Webpack build has a separate `federation-demo.html` entry; the
+ordinary form and the Vite workflow remain unchanged. This local-only demo
+uses the fixed mapping `pngProject@http://localhost:3001/remoteEntry.js`.
+Runtime metadata resolution replaces the mapping in Phase 4.
+
+In terminal 1, from the repository root:
+
+```powershell
+cd projects/PNG
+npm install
+npm test
+npm run build
+npm run dev
+```
+
+In terminal 2, from the repository root:
+
+```powershell
+cd web
+npm ci
+npm run setup:core
+npm run test:core-config
+npm run build:core
+npm run dev:core
+```
+
+Stop any Vite server before starting Webpack on port 5173. Open
+http://localhost:3001/remoteEntry.js and confirm it returns JavaScript.
+Open http://localhost:5173/federation-demo.html, click Load P&G component,
+then Execute P&G method with input 100 and verify 200. With DevTools Network
+open and cache disabled, reload the demo and confirm the first remote
+action fetches remoteEntry.js and a module chunk from port 3001; repeated
+invocation should reuse loaded modules. The demo needs no backend.
+Stop the remote, reload the demo and verify an explicit error on remote
+loading; the normal form should still operate with its usual backend.
+Restart the remote and reload the demo to retry. The standalone PNG
+preview remains available at http://localhost:3001/.
+
+For production-output smoke testing, stop both dev servers and serve
+`projects/PNG/dist` at port 3001 and `web/dist-core` at port 5173, then open
+the same demo URL. This is not a production deployment or authorization
+mechanism: remote assets and synthetic inputs are local only. Both build
+tool lockfiles, actual compilation and browser checks must be verified
+before acceptance. Do not expose this development mapping to real tenants.
+
 ## TR-07 local storage
 LocalFileStorageService stages bytes under DummyUploads/.staging, using a pooled 64 KiB buffer, counting and hashing SHA-256 while writing. It sanitizes names, checks path containment and reparse points, classifies preview MIME, and promotes files to Tenant_<tenant>/Record_<record>/<generated-id> with a safe extension (.bin for other formats). Root is FileStorage:RootPath relative to API content root unless absolute. DummyUploads is runtime-generated and Git-ignored; not a source folder. FormAttachments stores metadata, not bytes.
 

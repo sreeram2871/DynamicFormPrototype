@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "webpack serve --config ../webpack.config.cjs --mode development",
     "build": "webpack --config ../webpack.config.cjs --mode production",
-    "test": "node --test tests/config.test.cjs"
+    "test": "node --test tests/config.test.cjs tests/federation.test.cjs"
   },
   "devDependencies": {
     "webpack": "^5.109.0",

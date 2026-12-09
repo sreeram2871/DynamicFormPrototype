@@ -1,13 +1,15 @@
 const path = require('node:path')
+const { container: { ModuleFederationPlugin } } = require('webpack')
+const federationOptions = require('./federation.config.cjs')
 const HtmlWebpackPlugin = require('html-webpack-plugin')
 const MiniCssExtractPlugin = require('mini-css-extract-plugin')
 
 /**
  * Compiles the PNG standalone development preview and production assets using
  * only this project's installed dependencies. Keeps output and development
- * server separate from the core application. Federation exposure and shared
- * dependency negotiation are intentionally deferred to Phase 3; the preview
- * does not require the core host, Gateway or database.
+ * server separate from the core application. Exposes the existing component
+ * and sample method through Module Federation while retaining a standalone
+ * preview that does not require the core host, Gateway or database.
  */
 module.exports = (_env, argv = {}) => {
   const mode = argv.mode ?? 'development'
@@ -48,8 +50,10 @@ module.exports = (_env, argv = {}) => {
       ],
     },
     plugins: [
+      new ModuleFederationPlugin(federationOptions),
       new HtmlWebpackPlugin({
         template: path.join(__dirname, 'public', 'index.html'),
+        chunks: ['main'],
       }),
       ...(production ? [
         new MiniCssExtractPlugin({

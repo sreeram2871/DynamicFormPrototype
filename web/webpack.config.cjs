@@ -4,6 +4,7 @@ const { createRequire } = require('node:module')
 // Resolve build-only dependencies from the isolated tool package.
 const tools = createRequire(path.join(__dirname, 'webpack-tools', 'package.json'))
 const webpack = tools('webpack')
+const federationOptions = require('./webpack/federation.config.cjs')
 const HtmlWebpackPlugin = tools('html-webpack-plugin')
 const MiniCssExtractPlugin = tools('mini-css-extract-plugin')
 
@@ -25,7 +26,10 @@ module.exports = async (_env, argv = {}) => {
     mode,
     context: __dirname,
     target: ['web', 'es2023'],
-    entry: './src/webpackMain.ts',
+    entry: {
+      main: './src/webpackMain.ts',
+      federationDemo: './src/federation-demo/main.ts',
+    },
     output: {
       path: path.join(__dirname, 'dist-core'),
       filename: production ? 'assets/[name].[contenthash].js' : 'assets/[name].js',
@@ -63,6 +67,7 @@ module.exports = async (_env, argv = {}) => {
       ],
     },
     plugins: [
+      new webpack.container.ModuleFederationPlugin(federationOptions),
       new webpack.DefinePlugin({
         'import.meta.env.VITE_GATEWAY_URL': browserSetting('VITE_GATEWAY_URL'),
         'import.meta.env.VITE_TENANT_ID': browserSetting('VITE_TENANT_ID'),
@@ -70,6 +75,12 @@ module.exports = async (_env, argv = {}) => {
       new HtmlWebpackPlugin({
         template: path.join(__dirname, 'webpack', 'index.html'),
         favicon: path.join(__dirname, 'public', 'favicon.svg'),
+        chunks: ['main'],
+      }),
+      new HtmlWebpackPlugin({
+        template: path.join(__dirname, 'webpack', 'federation-demo.html'),
+        filename: 'federation-demo.html',
+        chunks: ['federationDemo'],
       }),
       ...(production ? [
         new MiniCssExtractPlugin({

@@ -6,7 +6,13 @@ const createConfig = require('../../webpack.config.cjs')
 test('development build keeps the existing origin and uses a separate entry/output', async () => {
   const config = await createConfig({}, { mode: 'development' })
   assert.equal(config.mode, 'development')
-  assert.equal(config.entry, './src/webpackMain.ts')
+  assert.deepEqual(config.entry, {
+    main: './src/webpackMain.ts',
+    federationDemo: './src/federation-demo/main.ts',
+  })
+  const pages = config.plugins.filter(p => p.constructor.name === 'HtmlWebpackPlugin')
+  assert.equal(pages.length, 2)
+  assert.equal(config.plugins.some(p => p.constructor.name === 'ModuleFederationPlugin'), true)
   assert.equal(config.output.path, path.resolve(__dirname, '../../dist-core'))
   assert.equal(config.output.publicPath, 'auto')
   assert.equal(config.devServer.host, 'localhost')
