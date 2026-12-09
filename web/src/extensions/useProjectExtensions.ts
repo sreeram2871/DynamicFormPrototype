@@ -39,10 +39,10 @@ export function useProjectExtensions(enabled: boolean) {
   async function dispatch(type: EventType, values: Record<string, string>, fieldKey?: string,
     previousValue?: string, currentValue?: string) {
     if (!project) return
-    const request = ++revision.current
     const methods = project.extensions.filter(e => e.type === 'Method' && e.event === type &&
       (!e.fieldKey || e.fieldKey === fieldKey))
-    if (!methods.length) { busyRef.current = false; setBusy(false); return }
+    if (!methods.length) return
+    const request = ++revision.current
     busyRef.current = true
     setBusy(true)
     setError('')
@@ -67,7 +67,7 @@ export function useProjectExtensions(enabled: boolean) {
     const previous = draftRef.current[key]
     draftRef.current = { ...draftRef.current, [key]: value, discountAmount: '', netAmount: '' }
     setDraft(draftRef.current)
-    bus.publish('form:valuesChanged', { fieldKey: key, previousValue: previous, currentValue: value })
+    bus.publish('form:valuesChanged', { fieldKey: key, previousValue: previous ?? '', currentValue: value })
     void dispatch('onChange', values, key, previous, value)
   }
 

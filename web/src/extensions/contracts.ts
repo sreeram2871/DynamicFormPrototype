@@ -1,20 +1,7 @@
 import type { RemoteDefinition } from '../federation/federationTypes'
 export const CONTRACT_VERSION = 1
-export type EventType = 'onLoad' | 'onChange' | 'onClick' | 'beforeSave' | 'afterSave'
-export interface ExtensionContext {
-  contractVersion: number
-  tenantId: number
-  projectCode: string
-  formKey: string
-  formData: Readonly<Record<string, string>>
-  event: { type: EventType; fieldKey?: string; previousValue?: string; currentValue?: string }
-}
-export interface ExtensionResult {
-  success: boolean
-  message?: string
-  fieldUpdates?: Record<string, string>
-  validationErrors?: Record<string, string>
-}
+export type { EventType, ExtensionContext, ExtensionResult, RemoteComponentProps, RemotePageProps } from '../../../packages/extension-contracts/index.ts'
+import type { EventType } from '../../../packages/extension-contracts/index.ts'
 export interface ExtensionDefinition {
   code: string
   type: 'Component' | 'Method' | 'Page'

@@ -10,12 +10,14 @@ import type {
 import type { FormRecord, SaveRecordPayload } from '../types/formRecord'
 import type { ApiProblemDetails } from '../types/validation'
 
+import { resolvePrototypeTenant } from '../extensions/PrototypeSession'
+
 const API_BASE_URL = import.meta.env.VITE_GATEWAY_URL ?? 'http://localhost:5296'
 const TENANT_ID = import.meta.env.VITE_TENANT_ID ?? '2'
 const PAGE_SIZE = 100
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
-  const headers = { ...(init?.headers ?? {}), 'X-Tenant-Id': TENANT_ID }
+  const headers = { ...(init?.headers ?? {}), 'X-Tenant-Id': resolvePrototypeTenant(TENANT_ID) }
   try {
     return await fetch(`${API_BASE_URL}${path}`, { ...init, headers, redirect: 'error' })
   } catch (error) {
@@ -265,4 +267,4 @@ export function getProjectConfig(): Promise<unknown> {
   return requestJson<unknown>('/api/gateway/GET_PROJECT_CONFIG', 'Loading project configuration failed.')
 }
 
-export function getPrototypeTenantId(): number { return Number(TENANT_ID) }
+export function getPrototypeTenantId(): number { return Number(resolvePrototypeTenant(TENANT_ID)) }

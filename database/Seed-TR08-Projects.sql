@@ -49,6 +49,14 @@ FROM dbo.ProjectMaster p CROSS JOIN (VALUES
 ) e(Code,Kind,Module,ExportName,Label,Config)
 WHERE p.TenantId=2 AND p.ProjectCode='PNG' AND p.Version='1.0.0'
 AND NOT EXISTS (SELECT 1 FROM dbo.ProjectExtensionMaster x WHERE x.ProjectId=p.Id AND x.ExtensionCode=e.Code);
+IF NOT EXISTS (SELECT 1 FROM dbo.ProjectMaster WHERE TenantId=3 AND ProjectCode='Customer_B' AND Version='1.0.0')
+  INSERT dbo.ProjectMaster(TenantId,ProjectCode,ContainerName,RemoteEntryPath,Version,ContractVersion,IsActive)
+  SELECT 3,'Customer_B','customerBProject','http://localhost:3002/remoteEntry.js','1.0.0',1,
+    CASE WHEN EXISTS (SELECT 1 FROM dbo.ProjectMaster WHERE TenantId=3 AND IsActive=1) THEN 0 ELSE 1 END;
+INSERT dbo.ProjectExtensionMaster(ProjectId,ExtensionCode,ExtensionType,ExposedModule,ExportName,Label)
+SELECT p.Id,'WELCOME_UI','Component','./WelcomeComponent','default','Welcome'
+FROM dbo.ProjectMaster p WHERE p.TenantId=3 AND p.ProjectCode='Customer_B' AND p.Version='1.0.0'
+AND NOT EXISTS (SELECT 1 FROM dbo.ProjectExtensionMaster e WHERE e.ProjectId=p.Id AND e.ExtensionCode='WELCOME_UI');
 IF OBJECT_ID('dbo.ApiMaster','U') IS NULL
   THROW 50001, 'Run Seed-ApiMaster.sql first.', 1;
 INSERT dbo.ApiMaster(TenantId,ApiCode,HttpMethod,TargetUrl,IsActive)
