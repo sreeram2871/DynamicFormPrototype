@@ -27,6 +27,7 @@ export function resolveProject(raw: unknown, tenantId: number): ProjectConfig | 
           e.type === 'Method')) ||
         (e.displayOrder !== undefined && (typeof e.displayOrder !== 'number' || !Number.isInteger(e.displayOrder) || e.displayOrder < 0 || e.displayOrder > 10000)))
       throw new Error('Invalid extension configuration.')
+    if (e.fieldKey !== undefined && e.event !== 'onChange') throw new Error('Invalid field binding.')
     if (e.event === 'onClick' && !token(e.actionKey)) throw new Error('Missing action binding.')
     if (e.actionKey !== undefined && e.event !== 'onClick') throw new Error('Invalid action binding.')
     if (e.invalidates !== undefined && (e.type !== 'Method' || !Array.isArray(e.invalidates) || !e.invalidates.every(token))) throw new Error('Invalid draft invalidation.')
@@ -42,7 +43,7 @@ export function resolveProject(raw: unknown, tenantId: number): ProjectConfig | 
   const project = raw as unknown as ProjectConfig
   for (const e of project.extensions) {
     if ([...(e.allowedUpdates ?? []), ...(e.invalidates ?? [])].some(key => !keys.has(key))) throw new Error('Undeclared draft field.')
-    if (e.event === 'beforeSave' && e.allowedUpdates?.length) throw new Error('Validation cannot modify draft fields.')
+    if (e.event === 'beforeSave' && (e.allowedUpdates?.length || e.invalidates?.length)) throw new Error('Validation cannot modify draft fields.')
   }
   return project
 }

@@ -30,3 +30,13 @@ Known limitations: project rule is client-only, tenant selection is not authoriz
 - Metadata failure prevents save; retry restores configuration; missing remote validator blocks save.
 - Rebuild host/remote and verify initial/chunk URLs never incorrectly repeat assets/.
 - Verify original Vite workflow and all TR-01 through TR-07 behavior.
+
+## Phase 19 acceptance
+- Apply the extensibility metadata upgrade twice; no duplicate method records.
+- Default order totals appear after onLoad; onChange and Recalculate onClick update totals; beforeSave blocks invalid name; afterSave refreshes totals without undoing the saved record.
+- Remote subscription receives form:saved and form:valuesChanged and cleans up on unmount.
+- Reject undeclared draft fields, duplicate definitions, disallowed updates and collisions with existing core values; test a different project field name without host edits.
+- Rapid edits retain latest applicable calculation; review status resets on edits and save.
+- Distinguish retryable script errors from initialization/version conflicts requiring reload.
+- Register/publish PNG 1.1.0, activate it independently, roll back to 1.0.0; Customer B and core hashes unchanged.
+- Confirm all dependency lockfiles, full builds and existing TR regression before merge. No runtime pass claimed by this checklist.

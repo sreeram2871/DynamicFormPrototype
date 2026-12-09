@@ -255,3 +255,10 @@ browser console. Retry reloads a section; a version or container initialization
 conflict may require a full page reload. Use synthetic data only. Order estimates
 and approval status remain non-persistent; this change does not extend the save
 contract. The separate federation diagnostic page remains available.
+
+## Phase 19 — Final extensibility refinement (supersedes earlier TR-08 setup)
+Apply Seed-TR08-Projects.sql, Update-TR08-BusinessUI.sql, then Update-TR08-Extensibility.sql to the same verification database. The final script upgrades sample version 1.0.0 with draft field definitions and onLoad/onClick/afterSave bindings. Restart API and rebuild the core and remote. Draft fields and updates are metadata-defined and never included in the existing record save payload. Remote controls may subscribe to form events; subscriptions return cleanup callbacks. Recalculate invokes a configured onClick method. Order review status resets on edits and successful saves. If remote initialization is incompatible, the UI requires a page reload and warns about unsaved values.
+
+For independent deployment, publish one remote with a new version, run Register-TR08-ProjectVersion.sql with the appropriate tenant/project/source/target version, then Activate-TR08-PublishedProjects.sql with the target tenant/project/version. Run activation separately for each project on initial setup. Roll back by selecting the previous published version; other tenants are unchanged. Verify-TR08Deployment.ps1 accepts independent PNGVersion and CustomerBVersion values. Do not activate a version before its assets and metadata are verified.
+
+Generate genuine lockfiles with npm install --package-lock-only --ignore-scripts from web/webpack-tools, projects/PNG and projects/Customer_B, review and commit them to the feature branch. Then install with npm ci. Registry access is required. Existing Vite workflow and backend save contract are unchanged. Authentication, actual asset authorization and project-specific persistence remain out of the reduced prototype scope.

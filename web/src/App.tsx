@@ -411,7 +411,7 @@ function App() {
       </header>}
       {extensionMode && !extensions.ready && <div className="workspace-unavailable" role={extensions.error ? 'alert' : 'status'}>
         {extensions.error || 'Loading workspace…'}
-        {extensions.error && <button className="workspace-secondary" type="button" onClick={extensions.retryConfiguration}>Retry</button>}
+        {extensions.error && <button className="workspace-secondary" type="button" onClick={extensions.retryConfiguration}>{extensions.reloadRequired ? 'Reload page' : 'Retry'}</button>}
       </div>}
       <div hidden={!!selectedPage}>
       <AttachmentPanel

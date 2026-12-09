@@ -2,6 +2,7 @@ import { Component, useEffect, useState } from 'react'
 import type { ComponentType, ErrorInfo, ReactNode } from 'react'
 import type { ExtensionContext, ExtensionDefinition, ProjectConfig } from './contracts'
 import type { ProjectEvents } from '../../../packages/extension-contracts/index.ts'
+import { requiresReload } from '../federation/RemoteLoadError'
 import { remoteLoader } from '../federation/federationRuntime'
 
 type Props = {
@@ -13,11 +14,12 @@ type Props = {
 }
 type LoadedSection = { definition: ExtensionDefinition; View: ComponentType<Props> }
 
-function Unavailable({ retry }: { retry: () => void }) {
+function Unavailable({ retry, reload = false }: { retry: () => void; reload?: boolean }) {
   return <div className="workspace-unavailable" role="alert">
     <strong>Additional information is temporarily unavailable.</strong>
     <p>Your existing form information has been retained.</p>
-    <button className="workspace-secondary" type="button" onClick={retry}>Retry</button>
+    {reload && <p>Reloading will discard unsaved changes.</p>}
+    <button className="workspace-secondary" type="button" onClick={reload ? () => { if (window.confirm('Reload and discard unsaved changes?')) window.location.reload() } : retry}>{reload ? 'Reload page' : 'Retry'}</button>
   </div>
 }
 
@@ -39,11 +41,13 @@ export function RemoteExtensionGroup({ project, definitions, disabled, ...props 
 }) {
   const [loaded, setLoaded] = useState<LoadedSection[] | null>(null)
   const [error, setError] = useState(false)
+  const [reload, setReload] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let active = true
     setLoaded(null)
     setError(false)
+    setReload(false)
     void Promise.all(definitions.map(async definition => {
       try {
         const value = await remoteLoader.getModuleExport(project, definition.module, definition.exportName)
@@ -57,11 +61,11 @@ export function RemoteExtensionGroup({ project, definitions, disabled, ...props 
         throw cause
       }
     })).then(result => { if (active) setLoaded(result) })
-      .catch(() => { if (active) setError(true) })
+      .catch(cause => { if (active) { setReload(requiresReload(cause)); setError(true) } })
     return () => { active = false }
   }, [project, definitions, attempt])
   const retry = () => setAttempt(value => value + 1)
-  if (error) return <Unavailable retry={retry} />
+  if (error) return <Unavailable retry={retry} reload={reload} />
   if (!loaded) return <p className="workspace-loading" role="status">Loading details…</p>
   return <ExtensionErrorBoundary key={attempt} retry={retry}>
     <fieldset className="workspace-fields" disabled={disabled}>

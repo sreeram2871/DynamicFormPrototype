@@ -4,6 +4,7 @@ import type { EventType, ProjectConfig } from './contracts'
 import { resolveProject } from './metadata'
 import { buildContext } from './ContextBuilder'
 import { executeMethod } from './MethodExecutor'
+import { requiresReload } from '../federation/RemoteLoadError'
 import { remoteLoader } from '../federation/federationRuntime'
 import { EventBus } from './EventBus'
 import { boundMethods, createDraft, isEditable, invalidateDraft } from './draftState'
@@ -15,6 +16,7 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
   const [initialized, setInitialized] = useState(false)
   const [error, setError] = useState('')
   const [methodError, setMethodError] = useState('')
+  const [reloadRequired, setReloadRequired] = useState(false)
   const [attempt, setAttempt] = useState(0)
   const [draft, setDraft] = useState<Record<string,string>>({})
   const draftRef = useRef<Record<string,string>>({})
@@ -35,6 +37,7 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
     setProject(null)
     setError('')
     setMethodError('')
+    setReloadRequired(false)
     setEventMessage('')
     setDraft({})
     draftRef.current = {}
@@ -46,7 +49,7 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
       if (active) { setProject(resolved); setMetadataReady(true) }
     }).catch(cause => {
       console.error('[Project configuration] Load failed', cause)
-      if (active) setError('Some workspace information is unavailable. Retry to continue.')
+      if (active) { setReloadRequired(requiresReload(cause)); setError('Some workspace information is unavailable. Retry to continue.') }
     })
     return () => { active = false; revision.current++ }
   }, [enabled, attempt])
@@ -62,6 +65,7 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
     busyRef.current = true
     setBusy(true)
     setMethodError('')
+    const updates: Record<string,string> = {}
     let next = invalidateDraft(draftRef.current, methods.flatMap(e => e.invalidates ?? []))
     draftRef.current = next
     setDraft(next)
@@ -73,15 +77,20 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
         if (request !== revision.current) return
         if (!result.success || Object.keys(result.validationErrors ?? {}).length)
           throw new Error(result.message || Object.values(result.validationErrors ?? {}).join(' ') || 'Unable to update details.')
+        Object.assign(updates,result.fieldUpdates)
         next = {...next,...result.fieldUpdates}
       }
       if (request !== revision.current) return
-      draftRef.current = next
-      setDraft(next)
+      draftRef.current = {...draftRef.current,...updates}
+      setDraft(draftRef.current)
+      if (Object.keys(updates).length) setEventMessage('')
       bus.publish('project:calculationCompleted',{status:'completed',event:type})
     } catch (cause) {
       console.error('[Project method] Failed',cause)
-      if (request === revision.current) setMethodError('Unable to update the details. Please try again.')
+      if (request === revision.current) {
+        setReloadRequired(requiresReload(cause))
+        setMethodError(requiresReload(cause) ? 'Reload the page to restore additional details.' : 'Unable to update the details. Please try again.')
+      }
       if (type === 'onLoad') throw cause
     } finally {
       if (request === revision.current) { busyRef.current = false; setBusy(false) }
@@ -103,7 +112,7 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
           if (active) setInitialized(true)
         } catch (cause) {
           console.error('[Project initialization] Failed',cause)
-          if (active) setError('Some workspace information is unavailable. Retry to continue.')
+          if (active) { setReloadRequired(requiresReload(cause)); setError('Some workspace information is unavailable. Retry to continue.') }
         }
       })()
     },0)
@@ -136,8 +145,11 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
         throw new Error(Object.values(result.validationErrors ?? {}).join(' ') || result.message || 'Additional validation failed.')
     }
   }
-  return {project,ready,error,methodError,draft,busy,eventMessage,bus,changeDraft,beforeSave,
-    retryConfiguration() { setAttempt(n => n+1) },
+  return {project,ready,error,methodError,reloadRequired,draft,busy,eventMessage,bus,changeDraft,beforeSave,
+    retryConfiguration() {
+      if (reloadRequired) { if (window.confirm('Reload and discard unsaved changes?')) window.location.reload() }
+      else setAttempt(n => n+1)
+    },
     invalidateReview() { setEventMessage('') },
     onAction(key: string, core: Record<string,string>) {
       if (!ready || !project || busyRef.current) return

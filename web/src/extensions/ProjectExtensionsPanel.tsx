@@ -22,12 +22,12 @@ export function ProjectSections({ extensions, values, disabled, placement, pageC
   const context = buildContext(project, { ...draft, ...values }, 'onLoad')
   return <>
     <RemoteExtensionGroup key={placement + ':' + (pageCode ?? '')} project={project}
-      definitions={definitions} context={context} disabled={disabled}
+      definitions={definitions} context={context} disabled={disabled || (placement === 'navigation' && busy)}
       onChange={(key, value) => { if (!disabled) extensions.changeDraft(key, value, values) }}
       onAction={key => { if (!disabled) extensions.onAction(key, values) }}
       events={{ publish: (type, detail) => { if (!disabled) bus.publish(type, detail) }, subscribe: (type, listener) => bus.subscribe(type, listener) }}
       publish={(type, detail) => { if (!disabled) bus.publish(type, detail) }} />
     {placement === 'beforeSave' && busy && <p className="workspace-loading" role="status">Updating details…</p>}
-    {placement === 'beforeSave' && methodError && <p className="field-error" role="alert">{methodError}</p>}
+    {placement === 'beforeSave' && methodError && <p className="field-error" role="alert">{methodError} {extensions.reloadRequired && <button type="button" onClick={extensions.retryConfiguration}>Reload page</button>}</p>}
   </>
 }

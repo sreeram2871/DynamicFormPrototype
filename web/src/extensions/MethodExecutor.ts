@@ -9,7 +9,7 @@ function stringMap(value: unknown): value is Record<string, string> {
 
 /** Validates remote results and limits field updates to the configured draft fields. */
 export function validateResult(raw: unknown, extension: ExtensionDefinition, draftKeys: readonly string[]): ExtensionResult {
-  if (!raw || typeof raw !== 'object') throw new Error('Invalid extension result.')
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid extension result.')
   const result = raw as ExtensionResult
   if (typeof result.success !== 'boolean' ||
       (result.message !== undefined && (typeof result.message !== 'string' || result.message.length > 1000)) ||

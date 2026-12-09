@@ -10,8 +10,12 @@ export class EventBus {
       throw new Error('Invalid project event.')
     this.target.dispatchEvent(new CustomEvent(type, { detail: Object.freeze({ ...detail }) }))
   }
-  subscribe(type: ProjectEvent, listener: (detail: Record<string, string>) => void): () => void {
-    const handler = (event: Event) => listener((event as CustomEvent<Record<string, string>>).detail)
+  subscribe(type: ProjectEvent, listener: (detail: Readonly<Record<string, string>>) => void): () => void {
+    if (!eventNames.has(type)) throw new Error('Invalid project event.')
+    const handler = (event: Event) => {
+      try { listener((event as CustomEvent<Record<string, string>>).detail) }
+      catch (cause) { console.error('[Project event] Subscriber failed',cause) }
+    }
     this.target.addEventListener(type, handler)
     return () => this.target.removeEventListener(type, handler)
   }
