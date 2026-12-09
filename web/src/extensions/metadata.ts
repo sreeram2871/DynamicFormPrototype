@@ -14,10 +14,10 @@ export function resolveProject(raw: unknown, tenantId: number): ProjectConfig | 
   const codes = new Set<string>()
   for (const e of raw.extensions) {
     if (!object(e) || !token(e.code) || codes.has(e.code) ||
-        !['Component','Method','Page'].includes(String(e.type)) ||
+        typeof e.type !== 'string' || !['Component','Method','Page'].includes(e.type) ||
         typeof e.module !== 'string' || !/^\.\/[A-Za-z][A-Za-z0-9_/-]{0,99}$/.test(e.module) ||
         !token(e.exportName) || typeof e.label !== 'string' || e.label.length > 100 ||
-        (e.event !== undefined && (e.type !== 'Method' || !events.has(String(e.event)))) ||
+        (e.event !== undefined && (e.type !== 'Method' || typeof e.event !== 'string' || !events.has(e.event))) ||
         (e.fieldKey !== undefined && !token(e.fieldKey)) ||
         (e.allowedUpdates !== undefined && (!Array.isArray(e.allowedUpdates) || !e.allowedUpdates.every(token))))
       throw new Error('Invalid extension configuration.')

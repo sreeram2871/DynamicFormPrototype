@@ -217,3 +217,25 @@ Offline suite: exclude both live HTTP test classes. Record actual results.
 | Browser CORS/network error | UI origin, gateway port, configured environment |
 | Upload rejected | Empty/oversized file, correct form-data key or raw media type, aligned limits |
 Do not modify shared database settings to diagnose a local test. Record actual outputs and restore temporary fixtures.
+
+## TR-08 — Micro-frontend prototype (feature branch)
+The core Webpack build supports optional runtime project extensions at `/?extensions=1&demoTenant=2` (add `&static=false` for dynamic mode). Normal URLs and Vite retain the existing workflow. The development-only project endpoint reads active tenant metadata via GET_PROJECT_CONFIG, using the existing tenant header. Tenant selection is a simulation, not authentication. The remote JavaScript is trusted and public on the local development servers; no cross-tenant asset authorization is implemented. Use synthetic data and an isolated database only.
+
+The runtime loader validates the configured entry URL, caches scripts/containers/modules, initializes the Webpack default share scope and resolves exports. Project components and pages are selected by metadata. Configured onChange methods receive a frozen snapshot of core and synthetic draft values; only discountAmount and netAmount may be returned as draft updates. A revision guard ignores stale calculation results. Configured beforeSave methods run after existing validation and before the unchanged multipart save call. The extra client rule is not server-enforced. Discount and approval are illustrative, not persisted. Project navigation is within the extension panel; switching the test tenant reloads the page and discards unsaved state. A form-instance CustomEvent bus emits change/save/calculation/approval events; subscribers are cleaned up. Advanced production monitoring and performance work are deferred.
+
+### Local setup and verification
+1. Run the existing business migrations and seed scripts in a test database, then execute `database/Seed-TR08-Projects.sql` in SSMS. Verify with `database/Verify-TR08.sql`. No EF migration is added for these prototype tables.
+2. In separate terminals install and start the existing API and Gateway as above. In `web`, run `npm ci`, `npm run setup:core`, `npm run test:core-config`, `npm run build:core`, `npm run dev:core`. In each of `projects/PNG` and `projects/Customer_B`, run `npm install`, `npm test`, `npm run build`, `npm run dev` (ports 3001 and 3002). Do not run Vite and the core Webpack server on 5173 together. Review and commit the three new lockfiles once generated. The build and live checks remain pending.
+3. Visit `http://localhost:5173/?extensions=1&demoTenant=2` and test discount, name validation, approval and tenant switches. Tenant 1 has no project; tenant 3 has Customer B (existing core fixture data must also be seeded for these tenants). The standalone federation demo remains at `/federation-demo.html` using a synthetic local fixture.
+4. From web, run `node --experimental-strip-types --test tests/*.test.mjs`. See `docs/TR08_REGRESSION.md` for acceptance scenarios.
+
+### Independent publishing
+From repository root after dependencies are installed:
+```powershell
+.\\scripts\\Publish-TR08.ps1 -Target core
+.\\scripts\\Publish-TR08.ps1 -Target PNG -Version 1.0.0
+.\\scripts\\Publish-TR08.ps1 -Target Customer_B -Version 1.0.0
+.\\scripts\\Verify-TR08Deployment.ps1
+npx serve publish/core -l 5173
+```
+Stop the dev servers first. Run `database/Activate-TR08-PublishedProjects.sql` only after the versioned assets exist. Use the opt-in form URL with the API/Gateway running. To publish a new remote version, build/publish just that project with a new version, insert its ProjectMaster row and copy the corresponding extension rows, then activate it via a transaction. Compare the core file hashes before and after remote publication. A full page reload is required to switch versions. Restore the previous active row for rollback; do not delete old files. The static server is a local demonstration and does not protect tenant assets.

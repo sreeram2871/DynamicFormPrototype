@@ -7,7 +7,7 @@
     "dev": "webpack serve --mode development",
     "typecheck": "tsc --noEmit",
     "build": "npm run typecheck && webpack --mode production",
-    "test": "node --experimental-strip-types --test tests/sampleMethods.test.mjs tests/federation.test.cjs"
+    "test": "node --experimental-strip-types --test tests/sampleMethods.test.mjs tests/federation.test.cjs tests/extensionMethods.test.mjs"
   },
   "dependencies": {
     "react": "19.3.1",

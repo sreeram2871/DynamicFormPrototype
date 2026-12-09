@@ -17,8 +17,9 @@ export class RemoteLoader {
     const path = remote.remoteEntryPath
     if (typeof path !== 'string' || /[%\\?#]/.test(path) || path.includes('..') || !path.endsWith('/remoteEntry.js'))
       throw new RemoteLoadError('INVALID_PATH', 'Invalid remote entry path.')
-    const url = new URL(path, this.runtime.origin)
-    const local = this.runtime.origin === 'http://localhost:5173' && ['http://localhost:3001', 'http://localhost:3002'].includes(url.origin)
+    let url: URL
+    try { url = new URL(path, this.runtime.origin) } catch { throw new RemoteLoadError('INVALID_PATH', 'Invalid remote entry URL.') }
+    const local = this.runtime.origin === 'http://localhost:5173' && ['http://localhost:3001', 'http://localhost:3002'].includes(url.origin) && url.pathname === '/remoteEntry.js'
     const sameOrigin = url.origin === this.runtime.origin && /^\/projects\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+\/remoteEntry\.js$/.test(url.pathname)
     if (url.username || url.password || !(local || sameOrigin))
       throw new RemoteLoadError('UNAPPROVED_ORIGIN', 'Remote entry is outside the prototype allowlist.')
