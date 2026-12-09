@@ -46,6 +46,43 @@ Default ports: business 5196, gateway 5296, UI 5173. Verify actual listening URL
 
 Frontend optional environment variables: VITE_GATEWAY_URL (http://localhost:5296), VITE_TENANT_ID (2). Restart Vite after changes. Gateway:AllowedOrigins must include approved business origin and Gateway:FrontendOrigin must match UI origin. FileStreaming defaults: business MaxFileBytes 52428800, MaxRequestBytes 53477376; gateway MaxRequestBytes 53477376 and UploadTimeoutSeconds 120. Align frontend default file limit if changed.
 
+## TR-08 Phase 1 — optional Webpack core build
+
+The existing Vite commands above remain the default. Phase 1 adds a parallel
+Webpack build of the same React application; no remote, database migration,
+authentication or business logic is introduced. Use the same compatible Node
+version and existing backend/database configuration.
+
+From `web/`:
+
+```powershell
+npm ci
+npm run setup:core
+npm run test:core-config
+npm run build:core
+npm run dev:core
+```
+
+Stop Vite before starting Webpack: both use `http://localhost:5173` so the
+Gateway's existing CORS origin remains valid. Verify both static and dynamic
+mode, and stop the Webpack dev server before switching back to `npm run dev`.
+Webpack outputs to `web/dist-core`; Vite still outputs to `web/dist`.
+For a production-output smoke test, stop the dev server and run
+`npx serve dist-core -l 5173` from `web/` with the API/Gateway still running.
+
+The original `VITE_GATEWAY_URL` and `VITE_TENANT_ID` settings and their
+existing defaults are preserved. Webpack reads the corresponding Vite .env
+files at build/start time and injects only those two public values. These
+settings are not credentials or an authentication mechanism.
+
+Webpack dependencies live in `web/webpack-tools` so the original Vite lockfile
+and `npm ci` workflow are unaffected. The first successful
+`npm run setup:core` generates `web/webpack-tools/package-lock.json`; review
+and commit that lockfile to the feature branch before phase acceptance. The
+transitive dependency lock and full builds are pending until an npm-enabled
+environment is available. Subsequently use `npm ci --prefix webpack-tools`
+for repeatable Webpack installs.
+
 ## TR-07 local storage
 LocalFileStorageService stages bytes under DummyUploads/.staging, using a pooled 64 KiB buffer, counting and hashing SHA-256 while writing. It sanitizes names, checks path containment and reparse points, classifies preview MIME, and promotes files to Tenant_<tenant>/Record_<record>/<generated-id> with a safe extension (.bin for other formats). Root is FileStorage:RootPath relative to API content root unless absolute. DummyUploads is runtime-generated and Git-ignored; not a source folder. FormAttachments stores metadata, not bytes.
 

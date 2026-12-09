@@ -1,0 +1,20 @@
+{
+  "name": "dynamic-form-webpack-tools",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "webpack serve --config ../webpack.config.cjs --mode development",
+    "build": "webpack --config ../webpack.config.cjs --mode production",
+    "test": "node --test tests/config.test.cjs"
+  },
+  "devDependencies": {
+    "webpack": "^5.109.0",
+    "webpack-cli": "^6.0.1",
+    "webpack-dev-server": "^5.2.2",
+    "esbuild-loader": "^4.5.0",
+    "html-webpack-plugin": "^5.6.3",
+    "css-loader": "^7.1.2",
+    "style-loader": "^4.0.0",
+    "mini-css-extract-plugin": "^2.9.2"
+  }
+}
