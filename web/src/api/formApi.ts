@@ -259,3 +259,10 @@ export async function getAttachmentFile(id: number, download: boolean, signal?: 
   if (!response.ok) throw await readApiError(response, 'Unable to retrieve attachment.')
   return response.blob()
 }
+
+/** Retrieves optional project metadata using the same tenant-aware gateway transport. */
+export function getProjectConfig(): Promise<unknown> {
+  return requestJson<unknown>('/api/gateway/GET_PROJECT_CONFIG', 'Loading project configuration failed.')
+}
+
+export function getPrototypeTenantId(): number { return Number(TENANT_ID) }
