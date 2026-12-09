@@ -7,7 +7,11 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "setup:core": "npm --prefix webpack-tools install",
+    "dev:core": "npm --prefix webpack-tools run dev",
+    "build:core": "tsc -b && npm --prefix webpack-tools run build",
+    "test:core-config": "npm --prefix webpack-tools run test"
   },
   "dependencies": {
     "react": "^19.3.1",

@@ -1,0 +1,35 @@
+.png-preview {
+  max-width: 680px;
+  margin: 40px auto;
+  padding: 0 20px;
+  color: #172b4d;
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+}
+.png-preview .png-eyebrow {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: #52627a;
+}
+.png-preview .png-panel {
+  margin-top: 20px;
+  padding: 20px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+.png-preview h1, .png-preview h2 { margin-top: 0; }
+.png-preview form { display: grid; gap: 10px; }
+.png-preview input, .png-preview button {
+  font: inherit;
+  padding: 10px;
+  border: 1px solid #94a3b8;
+  border-radius: 6px;
+}
+.png-preview button {
+  background: #075985;
+  color: white;
+  cursor: pointer;
+}
+.png-preview .png-result { font-weight: 700; color: #166534; }
+.png-preview .png-error { color: #b91c1c; }

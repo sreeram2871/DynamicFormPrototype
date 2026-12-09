@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { ComponentPopup } from './ComponentPopup'
 import type { GridRow } from '../types/gridRecord'
 import { DynamicField } from './DynamicField'
@@ -29,6 +30,9 @@ interface DynamicFormProps {
   onDeleteGridRow: (gridKey: string, rowId: string) => void
   onSaveGridRow: (gridKey: string, row: GridRow, editing: boolean) => void
   onSubmit: () => void
+  afterFields?: ReactNode
+  beforeSave?: ReactNode
+  additionalSaveBlocked?: boolean
 }
 
 /**
@@ -58,6 +62,9 @@ export function DynamicForm({
   onDeleteGridRow,
   onSaveGridRow,
   onSubmit,
+  afterFields,
+  beforeSave,
+  additionalSaveBlocked = false,
 }: DynamicFormProps) {
   const [editor, setEditor] = useState<{ gridKey: string; original?: GridRow } | null>(null)
   const editorGrid = config.grids?.find(grid => grid.instance.key === editor?.gridKey)
@@ -82,7 +89,7 @@ export function DynamicForm({
       noValidate
       onSubmit={(event) => {
         event.preventDefault()
-        if (!editor && !uploadOpen) onSubmit()
+        if (!editor && !uploadOpen && !additionalSaveBlocked) onSubmit()
       }}
     >
       <ValidationAlert errors={fieldErrors} />
@@ -109,6 +116,8 @@ export function DynamicForm({
         </section>
       )}
 
+      {afterFields}
+
       {!!config.components?.length && (
         <section aria-label="Reusable components">
           <h2>Address Information</h2>
@@ -123,9 +132,11 @@ export function DynamicForm({
         rows={gridValues[grid.instance.key] ?? []} errors={fieldErrors} saving={saving} onDelete={onDeleteGridRow}
         onAdd={openEditor} onEdit={openEditor} />)}
 
+      {beforeSave}
+
       <button
         type="submit"
-        disabled={saving || loadingDependencies || loadingDependentOptions || !!editor || uploadOpen}
+        disabled={saving || loadingDependencies || loadingDependentOptions || !!editor || uploadOpen || additionalSaveBlocked}
         aria-busy={saving || loadingDependencies || loadingDependentOptions}
       >
         {saving

@@ -1,0 +1,29 @@
+{
+  "name": "dynamic-form-project-png",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "webpack serve --mode development",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && webpack --mode production",
+    "test": "node --experimental-strip-types --test tests/sampleMethods.test.mjs tests/federation.test.cjs tests/extensionMethods.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2",
+    "webpack": "^5.99.9",
+    "webpack-cli": "^6.0.1",
+    "webpack-dev-server": "^5.2.2",
+    "esbuild-loader": "^4.3.0",
+    "html-webpack-plugin": "^5.6.3",
+    "css-loader": "^7.1.2",
+    "style-loader": "^4.0.0",
+    "mini-css-extract-plugin": "^2.9.2"
+  }
+}

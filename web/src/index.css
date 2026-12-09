@@ -287,3 +287,30 @@ main { max-width: 900px; }
   .attachment-row { flex-wrap: wrap; }
   .attachment-actions { margin-left: 50px; }
 }
+
+/* Business workspace: existing local form controls retain their original styles. */
+.business-workspace .workspace-header { margin: -1.5rem -2rem 1.5rem; padding: 1.25rem 2rem 0; background: #19354f; color: #fff; border-radius: 8px 8px 0 0; }
+.workspace-header h1 { margin: 0 0 1rem; font-size: 1.5rem; }
+.workspace-nav { display: flex; flex-wrap: wrap; gap: 1rem; }
+.workspace-nav button { font: inherit; color: #dbe8f5; background: transparent; border: 0; border-bottom: 3px solid transparent; padding: .7rem .15rem; cursor: pointer; }
+.workspace-nav button[aria-current='page'] { color: #fff; font-weight: 600; border-color: #93c5fd; }
+.workspace-nav button:disabled { opacity: .55; cursor: not-allowed; }
+.workspace-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.workspace-section { border: 1px solid #d1d5db; border-radius: 8px; padding: 1rem; margin: 0 0 1rem; }
+.workspace-section h2 { font-size: 1.1rem; margin: 0 0 1rem; }
+.workspace-section .order-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; }
+.workspace-section .order-totals { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; background: #f4f7fa; padding: .9rem; border-radius: 6px; margin: 0 0 .75rem; }
+.order-totals dt { color: #526277; font-size: .85rem; }
+.order-totals dd { margin: .35rem 0 0; font-size: 1.2rem; font-weight: 600; }
+.workspace-unavailable { border: 1px solid #d6bd84; background: #fffbeb; padding: .9rem; border-radius: 6px; margin: 0 0 1rem; color: #654b1c; }
+.workspace-unavailable p { margin: .4rem 0 .75rem; }
+.workspace-unavailable button { margin-left: .5rem; }
+.workspace-secondary { font: inherit; background: #fff; border: 1px solid #9ca3af; color: #19354f; padding: .5rem .85rem; border-radius: 5px; cursor: pointer; }
+.workspace-primary { font: inherit; font-weight: 600; background: #2563eb; color: white; border: 0; padding: .6rem 1rem; border-radius: 5px; cursor: pointer; }
+.workspace-primary:disabled { opacity: .55; cursor: not-allowed; }
+.workspace-loading { color: #526277; font-size: .9rem; }
+.workspace-page { padding: .25rem 0; }
+.business-workspace [hidden] { display: none !important; }
+@media (max-width: 600px) {
+  .business-workspace .workspace-section .order-fields { grid-template-columns: 1fr; }
+}

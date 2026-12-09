@@ -71,3 +71,10 @@ Problem Details is used for errors; exact extensions differ by layer. Client dis
 
 ## Sources
 [formApi.ts](web/src/api/formApi.ts), [gateway Program.cs](api/DynamicForm.Gateway/Program.cs), [ApiProxyService](api/DynamicForm.Gateway/Services/ApiProxyService.cs), [controllers](api/DynamicForm.Api/Controllers), [DTOs](api/DynamicForm.Api/Dtos).
+
+## TR-08 — Micro-frontend prototype (feature branch)
+The core Webpack build supports optional runtime project extensions at `/?extensions=1&demoTenant=2` (add `&static=false` for dynamic mode). Normal URLs and Vite retain the existing workflow. The development-only project endpoint reads active tenant metadata via GET_PROJECT_CONFIG, using the existing tenant header. Tenant selection is a simulation, not authentication. The remote JavaScript is trusted and public on the local development servers; no cross-tenant asset authorization is implemented. Use synthetic data and an isolated database only.
+
+The runtime loader validates the configured entry URL, caches scripts/containers/modules, initializes the Webpack default share scope and resolves exports. Project components and pages are selected by metadata. Configured onChange methods receive a frozen snapshot of core and synthetic draft values; only discountAmount and netAmount may be returned as draft updates. A revision guard ignores stale calculation results. Configured beforeSave methods run after existing validation and before the unchanged multipart save call. The extra client rule is not server-enforced. Discount and approval are illustrative, not persisted. Project navigation is within the extension panel; switching the test tenant reloads the page and discards unsaved state. A form-instance CustomEvent bus emits change/save/calculation/approval events; subscribers are cleaned up. Advanced production monitoring and performance work are deferred.
+
+GET /api/gateway/GET_PROJECT_CONFIG → GET /api/v1/project-config. Uses X-Tenant-Id, returns JSON null for an unconfigured tenant. Development only; seed the route in ApiMaster.

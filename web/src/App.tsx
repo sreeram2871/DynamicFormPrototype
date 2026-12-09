@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { useProjectExtensions } from './extensions/useProjectExtensions'
+import { ProjectSections } from './extensions/ProjectExtensionsPanel'
+import { extensionsAt } from './extensions/extensionLayout'
 import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
 import { AttachmentPanel } from './components/AttachmentPanel'
@@ -78,8 +81,15 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
  * Expands reusable component definitions and restores persisted component and grid values.
  */
 function App() {
+  // Webpack automatically resolves the configured tenant's business modules.
+  // The original Vite workflow remains independent of federation.
+  const extensionMode = document.documentElement.dataset.federation === 'enabled'
   const [config, setConfig] = useState<FormConfig | null>(null)
   const [values, setValues] = useState<FormValues>({})
+  const extensions = useProjectExtensions(extensionMode, !!config, values)
+  const [activePage, setActivePage] = useState('')
+  const pages = extensionsAt(extensions.project, 'navigation')
+  const selectedPage = pages.find(page => page.code === activePage)
   const [gridValues, setGridValues] = useState<GridValues>({})
   const gridValuesRef = useRef<GridValues>({})
   const [visibleDynamicFields, setVisibleDynamicFields] = useState<DynamicFieldConfig[]>([])
@@ -238,6 +248,7 @@ function App() {
   function handleChange(key: string, value: string) {
     if (savingRef.current || !config) return
     setNotice(null)
+    const previousValue = valuesRef.current[key] ?? ''
     const nextValues = { ...valuesRef.current, [key]: value }
     const affected = affectedApiFields(config.fields, key)
     setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([errorKey]) => errorKey !== key && !affected.some(field => field.key === errorKey))))
@@ -253,6 +264,7 @@ function App() {
     optionsRef.current = nextState
     setValues(nextValues)
     setOptionsState(nextState)
+    if (extensionMode) extensions.onCoreChange(key, previousValue, value, nextValues)
     for (const field of affected) {
       if (nextState[field.key].loading) {
         void refreshFieldOptions(field, optionRequestIds.current.get(field.key)!)
@@ -287,6 +299,7 @@ function App() {
    */
   function handleDeleteGridRow(gridKey: string, rowId: string) {
     if (savingRef.current) return
+    if (extensionMode) extensions.invalidateReview()
     gridValuesRef.current = removeGridRow(gridValuesRef.current, gridKey, rowId)
     setGridValues(gridValuesRef.current)
     setNotice(null)
@@ -303,6 +316,7 @@ function App() {
    */
   function handleSaveGridRow(gridKey: string, row: GridRow, editing: boolean) {
     if (!config || savingRef.current) throw new Error('The form is currently saving.')
+    if (extensionMode) extensions.invalidateReview()
     gridValuesRef.current = saveLocalGridRow(config, gridValuesRef.current, gridKey, row, editing)
     setGridValues(gridValuesRef.current)
     setNotice(null)
@@ -350,6 +364,7 @@ function App() {
     setNotice(null)
 
     try {
+      if (extensionMode) await extensions.beforeSave(valuesRef.current)
       const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config, gridValuesRef.current)
       const saved = await saveRecordWithFiles(payload, buildAttachmentChanges(pendingAttachments, removedAttachments), pendingAttachments, isStatic)
       setSavedAttachments(saved.attachments ?? [])
@@ -362,6 +377,7 @@ function App() {
       setSaveAttempted(false)
       setServerErrors({})
       setNotice({ kind: 'success', text: 'Saved successfully.' })
+      if (extensionMode) await extensions.afterSave(valuesRef.current)
     } catch (e) {
       if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
         const field = e.problem.field ?? (e.problem.code === 'INVALID_STUDENT_STATUS' ? 'studentStatus' : e.problem.code === 'CATEGORY_NOT_FOUND' ? 'category' : e.problem.code === 'DEPENDENT_OPTION_PARENT_MISMATCH' ? 'categoryDependentOptionId' : undefined)
@@ -383,7 +399,21 @@ function App() {
   }
 
   return (
-    <main>
+    <main className={extensionMode ? 'business-workspace' : undefined}>
+      {extensionMode && <header className="workspace-header">
+        <h1>Dynamic Form</h1>
+        {pages.length > 0 && <nav aria-label="Workspace navigation" className="workspace-nav">
+          <button type="button" aria-current={!selectedPage ? 'page' : undefined}
+            disabled={saving || addressEditorOpen || uploadOpen} onClick={() => setActivePage('')}>Form details</button>
+          {pages.map(page => <button key={page.code} type="button" aria-current={selectedPage?.code === page.code ? 'page' : undefined}
+            disabled={saving || addressEditorOpen || uploadOpen} onClick={() => setActivePage(page.code)}>{page.label}</button>)}
+        </nav>}
+      </header>}
+      {extensionMode && !extensions.ready && <div className="workspace-unavailable" role={extensions.error ? 'alert' : 'status'}>
+        {extensions.error || 'Loading workspace…'}
+        {extensions.error && <button className="workspace-secondary" type="button" onClick={extensions.retryConfiguration}>{extensions.reloadRequired ? 'Reload page' : 'Retry'}</button>}
+      </div>}
+      <div hidden={!!selectedPage}>
       <AttachmentPanel
         disabled={!config || !!error || saving || loadingDependencies || loadingDependentOptions || addressEditorOpen}
         open={uploadOpen}
@@ -414,6 +444,9 @@ function App() {
           onDeleteGridRow={handleDeleteGridRow}
           onSaveGridRow={handleSaveGridRow}
           onSubmit={() => void handleSubmit()}
+          additionalSaveBlocked={extensionMode && (!extensions.ready || extensions.busy)}
+          afterFields={extensionMode && <ProjectSections extensions={extensions} values={values} disabled={saving || uploadOpen || addressEditorOpen} placement="afterFields" />}
+          beforeSave={extensionMode && <ProjectSections extensions={extensions} values={values} disabled={saving || uploadOpen || addressEditorOpen} placement="beforeSave" />}
         />
       )}
       {conditionalLoadError && !notice && <p className="notice error" role="alert">{conditionalLoadError}</p>}
@@ -422,6 +455,12 @@ function App() {
           {notice.text}
         </p>
       )}
+      </div>
+      {selectedPage && config && <div className="workspace-page">
+        <ProjectSections extensions={extensions} values={values} disabled={saving || uploadOpen || addressEditorOpen} placement="navigation" pageCode={selectedPage.code} />
+        {extensions.eventMessage && <p className="notice success" role="status">{extensions.eventMessage}</p>}
+        <button className="workspace-secondary" type="button" onClick={() => setActivePage('')}>Return to form details</button>
+      </div>}
     </main>
   )
 }
