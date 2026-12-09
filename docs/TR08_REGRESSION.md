@@ -40,3 +40,8 @@ Known limitations: project rule is client-only, tenant selection is not authoriz
 - Distinguish retryable script errors from initialization/version conflicts requiring reload.
 - Register/publish PNG 1.1.0, activate it independently, roll back to 1.0.0; Customer B and core hashes unchanged.
 - Confirm all dependency lockfiles, full builds and existing TR regression before merge. No runtime pass claimed by this checklist.
+
+### Startup recovery hotfix
+- With valid metadata but remote offline during onLoad, retain core form and draft values; show actionable startup failure; block Save.
+- Start remote and retry initialization; verify totals and Save become available without losing draft edits.
+- Reject incompatible container with explicit reload action and warning; metadata/draft conflicts still block Save.
