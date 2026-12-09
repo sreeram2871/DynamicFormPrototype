@@ -13,6 +13,9 @@ module.exports = {
   exposes: {
     './WelcomeComponent': './src/components/WelcomeComponent.tsx',
     './SampleMethods': './src/methods/sampleMethods.ts',
+    './DiscountPanel': './src/components/DiscountPanel.tsx',
+    './ExtensionMethods': './src/methods/extensionMethods.ts',
+    './ApprovalPage': './src/components/ApprovalPage.tsx',
   },
   shared: {
     react: shared('react', dependencies.react),

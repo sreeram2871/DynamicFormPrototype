@@ -11,6 +11,9 @@ test('remote exposes the existing component and method', () => {
   assert.deepEqual(options.exposes, {
     './WelcomeComponent': './src/components/WelcomeComponent.tsx',
     './SampleMethods': './src/methods/sampleMethods.ts',
+    './DiscountPanel': './src/components/DiscountPanel.tsx',
+    './ExtensionMethods': './src/methods/extensionMethods.ts',
+    './ApprovalPage': './src/components/ApprovalPage.tsx',
   })
   for (const source of Object.values(options.exposes)) {
     assert.equal(existsSync(path.resolve(__dirname, '..', source)), true)

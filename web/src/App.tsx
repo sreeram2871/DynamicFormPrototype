@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useProjectExtensions } from './extensions/useProjectExtensions'
+import { ProjectExtensionsPanel } from './extensions/ProjectExtensionsPanel'
 import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
 import { AttachmentPanel } from './components/AttachmentPanel'
@@ -78,6 +80,11 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
  * Expands reusable component definitions and restores persisted component and grid values.
  */
 function App() {
+  // Opt-in only, and only the Webpack entry enables federation support.
+  const extensionMode = window.location.search.includes('extensions=1') &&
+    new URLSearchParams(window.location.search).get('extensions') === '1' &&
+    document.documentElement.dataset.federation === 'enabled'
+  const extensions = useProjectExtensions(extensionMode)
   const [config, setConfig] = useState<FormConfig | null>(null)
   const [values, setValues] = useState<FormValues>({})
   const [gridValues, setGridValues] = useState<GridValues>({})
@@ -238,6 +245,7 @@ function App() {
   function handleChange(key: string, value: string) {
     if (savingRef.current || !config) return
     setNotice(null)
+    const previousValue = valuesRef.current[key] ?? ''
     const nextValues = { ...valuesRef.current, [key]: value }
     const affected = affectedApiFields(config.fields, key)
     setServerErrors(previous => Object.fromEntries(Object.entries(previous).filter(([errorKey]) => errorKey !== key && !affected.some(field => field.key === errorKey))))
@@ -253,6 +261,7 @@ function App() {
     optionsRef.current = nextState
     setValues(nextValues)
     setOptionsState(nextState)
+    if (extensionMode) extensions.onCoreChange(key, previousValue, value, nextValues)
     for (const field of affected) {
       if (nextState[field.key].loading) {
         void refreshFieldOptions(field, optionRequestIds.current.get(field.key)!)
@@ -350,6 +359,7 @@ function App() {
     setNotice(null)
 
     try {
+      if (extensionMode) await extensions.beforeSave(valuesRef.current)
       const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config, gridValuesRef.current)
       const saved = await saveRecordWithFiles(payload, buildAttachmentChanges(pendingAttachments, removedAttachments), pendingAttachments, isStatic)
       setSavedAttachments(saved.attachments ?? [])
@@ -362,6 +372,7 @@ function App() {
       setSaveAttempted(false)
       setServerErrors({})
       setNotice({ kind: 'success', text: 'Saved successfully.' })
+      if (extensionMode) extensions.afterSave()
     } catch (e) {
       if (e instanceof ApiError && (e.status === 400 || e.status === 422)) {
         const field = e.problem.field ?? (e.problem.code === 'INVALID_STUDENT_STATUS' ? 'studentStatus' : e.problem.code === 'CATEGORY_NOT_FOUND' ? 'category' : e.problem.code === 'DEPENDENT_OPTION_PARENT_MISMATCH' ? 'categoryDependentOptionId' : undefined)
@@ -416,6 +427,7 @@ function App() {
           onSubmit={() => void handleSubmit()}
         />
       )}
+      {extensionMode && config && <ProjectExtensionsPanel extensions={extensions} values={values} disabled={saving} />}
       {conditionalLoadError && !notice && <p className="notice error" role="alert">{conditionalLoadError}</p>}
       {notice && (
         <p className={`notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
