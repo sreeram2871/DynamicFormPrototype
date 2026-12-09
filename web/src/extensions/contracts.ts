@@ -11,6 +11,8 @@ export interface ExtensionDefinition {
   event?: EventType
   fieldKey?: string
   allowedUpdates?: string[]
+  placement?: 'afterFields' | 'beforeSave' | 'navigation' | 'hidden'
+  displayOrder?: number
 }
 export interface ProjectConfig extends RemoteDefinition {
   tenantId: number

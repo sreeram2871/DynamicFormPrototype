@@ -19,7 +19,12 @@ export function resolveProject(raw: unknown, tenantId: number): ProjectConfig | 
         !token(e.exportName) || typeof e.label !== 'string' || e.label.length > 100 ||
         (e.event !== undefined && (e.type !== 'Method' || typeof e.event !== 'string' || !events.has(e.event))) ||
         (e.fieldKey !== undefined && !token(e.fieldKey)) ||
-        (e.allowedUpdates !== undefined && (!Array.isArray(e.allowedUpdates) || !e.allowedUpdates.every(token))))
+        (e.allowedUpdates !== undefined && (!Array.isArray(e.allowedUpdates) || !e.allowedUpdates.every(token))) ||
+        (e.placement !== undefined && (typeof e.placement !== 'string' || !['afterFields','beforeSave','navigation','hidden'].includes(e.placement) ||
+          (e.type === 'Component' && e.placement === 'navigation') ||
+          (e.type === 'Page' && !['navigation','hidden'].includes(e.placement)) ||
+          e.type === 'Method')) ||
+        (e.displayOrder !== undefined && (typeof e.displayOrder !== 'number' || !Number.isInteger(e.displayOrder) || e.displayOrder < 0 || e.displayOrder > 10000)))
       throw new Error('Invalid extension configuration.')
     codes.add(e.code)
   }

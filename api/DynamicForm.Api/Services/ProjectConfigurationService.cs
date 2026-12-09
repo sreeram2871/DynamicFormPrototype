@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 namespace DynamicForm.Api.Services;
 
 public sealed record ProjectExtensionDto(string Code, string Type, string Module, string ExportName,
-    string Label, string? Event, string? FieldKey, string[]? AllowedUpdates);
+    string Label, string? Event, string? FieldKey, string[]? AllowedUpdates, string? Placement, int? DisplayOrder);
 public sealed record ProjectConfigDto(int TenantId, string ProjectCode, string ContainerName,
     string RemoteEntryPath, string Version, int ContractVersion, List<ProjectExtensionDto> Extensions);
 
@@ -40,8 +40,10 @@ public sealed class ProjectConfigurationService(IConfiguration configuration)
             var fieldKey = root.TryGetProperty("fieldKey", out var field) ? field.GetString() : null;
             var allowed = root.TryGetProperty("allowedUpdates", out var updates)
                 ? updates.Deserialize<string[]>() : null;
+            var placement = root.TryGetProperty("placement", out var location) ? location.GetString() : null;
+            int? displayOrder = root.TryGetProperty("displayOrder", out var order) ? order.GetInt32() : null;
             project.Extensions.Add(new(reader.GetString(5), reader.GetString(6), reader.GetString(7),
-                reader.GetString(8), reader.GetString(9), eventName, fieldKey, allowed));
+                reader.GetString(8), reader.GetString(9), eventName, fieldKey, allowed, placement, displayOrder));
         }
         return project;
     }

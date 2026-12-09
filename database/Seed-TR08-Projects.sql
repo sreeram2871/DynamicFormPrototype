@@ -40,12 +40,12 @@ IF NOT EXISTS (SELECT 1 FROM dbo.ProjectMaster WHERE TenantId=2 AND ProjectCode=
 INSERT dbo.ProjectExtensionMaster(ProjectId,ExtensionCode,ExtensionType,ExposedModule,ExportName,Label,ConfigurationJson)
 SELECT p.Id,e.Code,e.Kind,e.Module,e.ExportName,e.Label,e.Config
 FROM dbo.ProjectMaster p CROSS JOIN (VALUES
- ('WELCOME_UI','Component','./WelcomeComponent','default','Welcome',N'{}'),
- ('DISCOUNT_UI','Component','./DiscountPanel','default','Project discount',N'{}'),
+ ('WELCOME_UI','Component','./WelcomeComponent','default','Welcome',N'{"placement":"hidden"}'),
+ ('DISCOUNT_UI','Component','./DiscountPanel','default','Order details',N'{"placement":"beforeSave","displayOrder":10}'),
  ('CALC_DISCOUNT','Method','./ExtensionMethods','calculateDiscount','Calculate discount',N'{"event":"onChange","fieldKey":"orderAmount","allowedUpdates":["discountAmount","netAmount"]}'),
  ('CALC_CUSTOMER','Method','./ExtensionMethods','calculateDiscount','Calculate discount',N'{"event":"onChange","fieldKey":"customerType","allowedUpdates":["discountAmount","netAmount"]}'),
  ('VALIDATE_FORM','Method','./ExtensionMethods','validateForm','Project validation',N'{"event":"beforeSave"}'),
- ('APPROVAL_PAGE','Page','./ApprovalPage','default','Order approval',N'{}')
+ ('APPROVAL_PAGE','Page','./ApprovalPage','default','Order approval',N'{"placement":"navigation","displayOrder":10}')
 ) e(Code,Kind,Module,ExportName,Label,Config)
 WHERE p.TenantId=2 AND p.ProjectCode='PNG' AND p.Version='1.0.0'
 AND NOT EXISTS (SELECT 1 FROM dbo.ProjectExtensionMaster x WHERE x.ProjectId=p.Id AND x.ExtensionCode=e.Code);
@@ -64,3 +64,5 @@ SELECT t.TenantId,'GET_PROJECT_CONFIG','GET','http://localhost:5196/api/v1/proje
 FROM (SELECT TenantId FROM dbo.ApiMaster UNION SELECT 1 UNION SELECT 2 UNION SELECT 3) t
 WHERE NOT EXISTS (SELECT 1 FROM dbo.ApiMaster a WHERE a.TenantId=t.TenantId AND a.ApiCode='GET_PROJECT_CONFIG' AND a.HttpMethod='GET');
 COMMIT;
+
+-- For both newly seeded and existing databases, run Update-TR08-BusinessUI.sql next.

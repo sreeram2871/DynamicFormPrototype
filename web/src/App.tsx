@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useProjectExtensions } from './extensions/useProjectExtensions'
-import { ProjectExtensionsPanel } from './extensions/ProjectExtensionsPanel'
+import { ProjectSections } from './extensions/ProjectExtensionsPanel'
+import { extensionsAt } from './extensions/extensionLayout'
 import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles } from './api/formApi'
 import { DynamicForm } from './components/DynamicForm'
 import { AttachmentPanel } from './components/AttachmentPanel'
@@ -80,11 +81,13 @@ async function resolveVisibleFields(config: FormConfig, values: FormValues): Pro
  * Expands reusable component definitions and restores persisted component and grid values.
  */
 function App() {
-  // Opt-in only, and only the Webpack entry enables federation support.
-  const extensionMode = window.location.search.includes('extensions=1') &&
-    new URLSearchParams(window.location.search).get('extensions') === '1' &&
-    document.documentElement.dataset.federation === 'enabled'
+  // Webpack automatically resolves the configured tenant's business modules.
+  // The original Vite workflow remains independent of federation.
+  const extensionMode = document.documentElement.dataset.federation === 'enabled'
   const extensions = useProjectExtensions(extensionMode)
+  const [activePage, setActivePage] = useState('')
+  const pages = extensionsAt(extensions.project, 'navigation')
+  const selectedPage = pages.find(page => page.code === activePage)
   const [config, setConfig] = useState<FormConfig | null>(null)
   const [values, setValues] = useState<FormValues>({})
   const [gridValues, setGridValues] = useState<GridValues>({})
@@ -394,7 +397,21 @@ function App() {
   }
 
   return (
-    <main>
+    <main className={extensionMode ? 'business-workspace' : undefined}>
+      {extensionMode && <header className="workspace-header">
+        <h1>Dynamic Form</h1>
+        {pages.length > 0 && <nav aria-label="Workspace navigation" className="workspace-nav">
+          <button type="button" aria-current={!selectedPage ? 'page' : undefined}
+            disabled={saving || addressEditorOpen || uploadOpen} onClick={() => setActivePage('')}>Form details</button>
+          {pages.map(page => <button key={page.code} type="button" aria-current={selectedPage?.code === page.code ? 'page' : undefined}
+            disabled={saving || addressEditorOpen || uploadOpen} onClick={() => setActivePage(page.code)}>{page.label}</button>)}
+        </nav>}
+      </header>}
+      {extensionMode && !extensions.ready && <div className="workspace-unavailable" role={extensions.error ? 'alert' : 'status'}>
+        {extensions.error || 'Loading workspace…'}
+        {extensions.error && <button className="workspace-secondary" type="button" onClick={extensions.retryConfiguration}>Retry</button>}
+      </div>}
+      <div hidden={!!selectedPage}>
       <AttachmentPanel
         disabled={!config || !!error || saving || loadingDependencies || loadingDependentOptions || addressEditorOpen}
         open={uploadOpen}
@@ -425,15 +442,23 @@ function App() {
           onDeleteGridRow={handleDeleteGridRow}
           onSaveGridRow={handleSaveGridRow}
           onSubmit={() => void handleSubmit()}
+          additionalSaveBlocked={extensionMode && (!extensions.ready || extensions.busy)}
+          afterFields={extensionMode && <ProjectSections extensions={extensions} values={values} disabled={saving || uploadOpen || addressEditorOpen} placement="afterFields" />}
+          beforeSave={extensionMode && <ProjectSections extensions={extensions} values={values} disabled={saving || uploadOpen || addressEditorOpen} placement="beforeSave" />}
         />
       )}
-      {extensionMode && config && <ProjectExtensionsPanel extensions={extensions} values={values} disabled={saving} />}
       {conditionalLoadError && !notice && <p className="notice error" role="alert">{conditionalLoadError}</p>}
       {notice && (
         <p className={`notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
           {notice.text}
         </p>
       )}
+      </div>
+      {selectedPage && config && <div className="workspace-page">
+        <ProjectSections extensions={extensions} values={values} disabled={saving || uploadOpen || addressEditorOpen} placement="navigation" pageCode={selectedPage.code} />
+        {extensions.eventMessage && <p className="notice success" role="status">{extensions.eventMessage}</p>}
+        <button className="workspace-secondary" type="button" onClick={() => setActivePage('')}>Return to form details</button>
+      </div>}
     </main>
   )
 }

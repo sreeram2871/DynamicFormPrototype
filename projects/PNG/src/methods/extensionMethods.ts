@@ -22,5 +22,5 @@ export function validateForm(context: ExtensionContext): ExtensionResult {
   const name = context.formData.name?.trim() ?? ''
   return name.length >= 3
     ? { success: true }
-    : { success: false, validationErrors: { name: 'Project rule: name must contain at least three characters.' } }
+    : { success: false, validationErrors: { name: 'Name must contain at least three characters.' } }
 }

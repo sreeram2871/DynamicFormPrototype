@@ -1,8 +1,5 @@
-/** Explicit, synthetic development session; not authentication or authorization. */
+/** Local prototype identity comes from deployment configuration, not URL input.
+ * This is not an authenticated session. Configure VITE_TENANT_ID before startup. */
 export function resolvePrototypeTenant(configured: string): string {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return configured
-  if (document.documentElement.dataset.federation !== 'enabled' ||
-      new URLSearchParams(window.location.search).get('extensions') !== '1') return configured
-  const requested = new URLSearchParams(window.location.search).get('demoTenant')
-  return requested && ['1', '2', '3'].includes(requested) ? requested : configured
+  return configured
 }
