@@ -83,6 +83,38 @@ transitive dependency lock and full builds are pending until an npm-enabled
 environment is available. Subsequently use `npm ci --prefix webpack-tools`
 for repeatable Webpack installs.
 
+## TR-08 Phase 2 — independent PNG project preview
+
+Phase 2 introduces a standalone React/TypeScript project at `projects/PNG`.
+It owns its component, sample method, dependencies and Webpack configuration.
+Its preview uses local imports only; Phase 3 will configure Module Federation,
+`remoteEntry.js` and host consumption. No core, Gateway or SQL Server changes
+are required to run this preview.
+
+From the repository root:
+
+```powershell
+cd projects/PNG
+npm install
+npm test
+npm run build
+npm run dev
+```
+
+Open http://localhost:3001. The welcome component should render; entering
+100 and clicking Execute project method should show 200. Check zero, negative
+and decimal values, an empty input and a value whose doubled result overflows.
+The core may run separately on port 5173, but it is not needed for this check.
+The production output is `projects/PNG/dist`. Stop the preview dev server
+before serving that output on the same port (for example, `npx serve dist -l 3001`).
+
+The initial npm install must generate and verify the independent
+`projects/PNG/package-lock.json`; review and commit it on the feature branch
+before phase acceptance, then use `npm ci` for reproducible installs. React,
+React DOM and TypeScript are aligned to the versions in the core's existing
+lockfile. Webpack dependency ranges still require registry/install validation.
+The preview is synthetic and has no authentication or real customer data.
+
 ## TR-07 local storage
 LocalFileStorageService stages bytes under DummyUploads/.staging, using a pooled 64 KiB buffer, counting and hashing SHA-256 while writing. It sanitizes names, checks path containment and reparse points, classifies preview MIME, and promotes files to Tenant_<tenant>/Record_<record>/<generated-id> with a safe extension (.bin for other formats). Root is FileStorage:RootPath relative to API content root unless absolute. DummyUploads is runtime-generated and Git-ignored; not a source folder. FormAttachments stores metadata, not bytes.
 
