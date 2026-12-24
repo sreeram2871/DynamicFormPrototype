@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getProjectConfig, getPrototypeTenantId } from '../api/formApi'
+import { getProjectConfig, getPrototypeTenantId, getSavedProjectData } from '../api/formApi'
 import type { EventType, ProjectConfig, ProjectSaveData } from './contracts'
 import { resolveProject } from './metadata'
 import { buildContext } from './ContextBuilder'
@@ -122,8 +122,14 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
         try {
           if (initializedDraftProject.current !== project) {
             const initial = createDraft(project,latest.current)
-            draftRef.current = initial
-            setDraft(initial)
+            const saved = await getSavedProjectData()
+            if (!active) return
+            if (saved && (saved.projectCode !== project.projectCode || saved.contractVersion !== project.contractVersion))
+              throw new Error('Saved project data does not match active configuration.')
+            const restored = saved ? Object.fromEntries(Object.entries(saved.values).filter(([key, value]) =>
+              Object.hasOwn(initial, key) && typeof value === 'string' && value.length <= 1000)) : {}
+            draftRef.current = { ...initial, ...restored }
+            setDraft(draftRef.current)
             initializedDraftProject.current = project
             setDraftReady(true)
           }
