@@ -1,0 +1,15 @@
+-- Run manually after API deployment and the existing ApiMaster seed.
+-- Does not modify any existing gateway mapping.
+IF OBJECT_ID('dbo.ApiMaster', 'U') IS NULL
+    THROW 50001, 'ApiMaster is missing. Run Seed-ApiMaster.sql first.', 1;
+
+INSERT dbo.ApiMaster(TenantId, ApiCode, HttpMethod, TargetUrl, IsActive)
+SELECT DISTINCT TenantId, 'FORM_SAVE_WITH_PROJECT', 'POST',
+       'http://localhost:5196/api/v1/form-records/current/with-project', 1
+FROM dbo.ApiMaster existing
+WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.ApiMaster mapping
+    WHERE mapping.TenantId = existing.TenantId
+      AND mapping.ApiCode = 'FORM_SAVE_WITH_PROJECT'
+      AND mapping.HttpMethod = 'POST'
+);
