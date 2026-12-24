@@ -277,6 +277,16 @@ namespace DynamicForm.Api.Data.Migrations
                     b.ToTable("ProjectRecordData", t => t.HasCheckConstraint("CK_ProjectRecordData_ValuesJson", "ISJSON([ValuesJson]) = 1"));
                 });
 
+            modelBuilder.Entity("DynamicForm.Api.Models.FormSaveSubmission", b =>
+                {
+                    b.Property<int>("TenantId").HasColumnType("int");
+                    b.Property<Guid>("SubmissionId").HasColumnType("uniqueidentifier");
+                    b.Property<string>("RequestHash").IsRequired().HasMaxLength(64).HasColumnType("nvarchar(64)");
+                    b.Property<string>("ResponseJson").IsRequired().HasColumnType("nvarchar(max)");
+                    b.HasKey("TenantId", "SubmissionId");
+                    b.ToTable("FormSaveSubmissions");
+                });
+
             modelBuilder.Entity("DynamicForm.Api.Models.FormRecord", b =>
                 {
                     b.Property<int>("Id")
