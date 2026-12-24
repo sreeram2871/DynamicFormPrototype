@@ -36,7 +36,7 @@ public sealed class ApiRoutingService(GatewayDbContext db, IConfiguration config
         {
             "GET_CATEGORIES" or "GET_DEPENDENT_OPTIONS" => new[] { "page", "limit" },
             "GET_CONDITIONAL_FIELDS" => new[] { "page", "limit", "parentFieldKey", "selectedValue" },
-            "FORM_SAVE" or "FORM_SAVE_WITH_FILES" => new[] { "static" },
+            "FORM_SAVE" or "FORM_SAVE_WITH_FILES" or "FORM_SAVE_WITH_PROJECT" or "FORM_SAVE_WITH_PROJECT_AND_FILES" => new[] { "static" },
             "FILE_VIEW" or "FILE_DOWNLOAD" => new[] { "attachmentId" },
             _ => Array.Empty<string>()
         };
