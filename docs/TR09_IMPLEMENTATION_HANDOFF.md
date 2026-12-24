@@ -31,7 +31,7 @@ The API Gateway script `database/Register-TR09-UnifiedSave.sql` is **manual**; i
 
 ## Reliability boundaries and open issues
 
-- Server-side submission idempotency is **not implemented**. `submissionId` is included in the contract but is not yet persisted or enforced. Automatic retries can duplicate side effects; do not claim exactly-once semantics.
+- A tenant-scoped `FormSaveSubmissions` receipt is now written inside the same SQL transaction. Identical `submissionId` + request fingerprints return the committed response; reuse with changed payload returns conflict. The fingerprint includes attachment metadata but **not file contents**. It is not a guarantee of exactly-once filesystem effects or byte-level deduplication.
 - SQL rollback cannot undo filesystem operations. Staged/promoted file reconciliation remains operationally necessary, especially for uncertain commits.
 - The active tenant project and project-owned keys are validated server-side, but prototype tenant headers are not a substitute for authenticated user authorization in production.
 - Concurrency protection is primarily Serializable transaction isolation; rowversion-based optimistic concurrency and execution-strategy retries are not implemented.
@@ -54,4 +54,12 @@ Use a dedicated migration verification database and review generated SQL before 
 
 ## Delivery status
 
-Source work through Phase 15 and this documentation is committed on the feature branch. Build, migration execution, end-to-end verification, true server-side idempotency, and final deployment readiness remain open. **Do not merge to master** until these issues are resolved and the user explicitly approves the merge.
+Source work through Phase 15 and this documentation is committed on the feature branch. A compilation-only GitHub Actions workflow is configured at `.github/workflows/tr09-build.yml`, but no successful workflow run has been observed. Build, migration execution, end-to-end verification, and final deployment readiness remain open. **Do not merge to master** until these issues are resolved and the user explicitly approves the merge.
+
+## Phase 16 build verification status
+
+The feature branch now contains a GitHub Actions workflow for backend and frontend **builds only** (no automated tests). As of the latest inspection the GitHub Actions API reported **zero runs** for this branch. Builds therefore remain **unverified**; run the documented commands locally if Actions is unavailable.
+
+## Phase 15 idempotency migration
+
+Migration `20261224130000_AddFormSaveSubmissions.cs` creates the tenant-scoped receipt table. The UI retains a submission ID when retrying an unchanged payload. Confirm that the new migration is applied to the verification database before using unified save endpoints. SQL Server and local file storage do not share a transaction; reconcile uncertain commits before retrying file operations.
