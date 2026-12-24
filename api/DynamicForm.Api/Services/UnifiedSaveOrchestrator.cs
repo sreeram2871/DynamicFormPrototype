@@ -1,0 +1,57 @@
+using System.Data;
+using DynamicForm.Api.Data;
+using DynamicForm.Api.Dtos;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+
+namespace DynamicForm.Api.Services;
+
+/// <summary>Owns the SQL transaction across the existing validated Core save and the project strategy.</summary>
+public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategyRegistry registry,
+    ProjectConfigurationService configuration)
+{
+    public async Task<ActionResult<UnifiedSaveResultDto>> ExecuteAsync(
+        int tenantId, UnifiedSaveDto request,
+        Func<SaveRecordDto, CancellationToken, Task<ActionResult<FormRecordDto>>> saveCore,
+        CancellationToken cancellationToken)
+    {
+        if (request.SubmissionId == Guid.Empty || request.ProductData is null ||
+            request.ProjectContext is null || request.ProjectData is null)
+            return new BadRequestObjectResult(new { code = "INVALID_UNIFIED_SAVE", message = "Core and project payloads are required." });
+
+        var active = await configuration.ResolveAsync(tenantId, cancellationToken);
+        if (active is null || !string.Equals(active.ProjectCode, request.ProjectContext.ProjectCode, StringComparison.Ordinal) ||
+            active.ContractVersion != request.ProjectContext.ContractVersion)
+            return new ObjectResult(new { code = "PROJECT_NOT_ACTIVE", message = "Project does not match the active tenant configuration." }) { StatusCode = 422 };
+
+        var strategy = registry.Resolve(active.ProjectCode);
+        if (strategy is null)
+            return new ObjectResult(new { code = "PROJECT_STRATEGY_NOT_FOUND" }) { StatusCode = 422 };
+
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+        try
+        {
+            var core = await saveCore(request.ProductData, cancellationToken);
+            if (core.Result is not ObjectResult { StatusCode: 200 or 201 } success || success.Value is not FormRecordDto record)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ObjectResult(new { code = "CORE_SAVE_REJECTED", message = "Core validation or persistence failed." }) { StatusCode = 422 };
+            }
+
+            var formId = await db.FormRecords.Where(r => r.TenantId == tenantId)
+                .Select(r => r.Id).SingleAsync(cancellationToken);
+            if (!await strategy.SaveAsync(db, tenantId, formId, request.ProjectData, cancellationToken))
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return new ObjectResult(new { code = "PROJECT_SAVE_REJECTED" }) { StatusCode = 422 };
+            }
+            await transaction.CommitAsync(cancellationToken);
+            return new OkObjectResult(new UnifiedSaveResultDto(true, null, record));
+        }
+        catch
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            throw;
+        }
+    }
+}
