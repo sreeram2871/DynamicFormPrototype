@@ -13,3 +13,15 @@ WHERE NOT EXISTS (
       AND mapping.ApiCode = 'FORM_SAVE_WITH_PROJECT'
       AND mapping.HttpMethod = 'POST'
 );
+
+-- Unified multipart route; existing JSON route remains available.
+INSERT dbo.ApiMaster(TenantId, ApiCode, HttpMethod, TargetUrl, IsActive)
+SELECT DISTINCT TenantId, 'FORM_SAVE_WITH_PROJECT_AND_FILES', 'POST',
+       'http://localhost:5196/api/v1/form-records/current/with-project-and-files', 1
+FROM dbo.ApiMaster existing
+WHERE NOT EXISTS (
+    SELECT 1 FROM dbo.ApiMaster mapping
+    WHERE mapping.TenantId = existing.TenantId
+      AND mapping.ApiCode = 'FORM_SAVE_WITH_PROJECT_AND_FILES'
+      AND mapping.HttpMethod = 'POST'
+);
