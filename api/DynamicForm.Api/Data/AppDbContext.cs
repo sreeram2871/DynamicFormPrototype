@@ -8,6 +8,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<FormAttachment> FormAttachments => Set<FormAttachment>();
     public DbSet<FormRecord> FormRecords => Set<FormRecord>();
     public DbSet<ProjectRecordData> ProjectRecordData => Set<ProjectRecordData>();
+    public DbSet<FormSaveSubmission> FormSaveSubmissions => Set<FormSaveSubmission>();
     public DbSet<DynamicFieldDefinition> DynamicFieldDefinitions => Set<DynamicFieldDefinition>();
     public DbSet<DynamicFieldValue> DynamicFieldValues => Set<DynamicFieldValue>();
     public DbSet<DynamicFieldDependency> DynamicFieldDependencies => Set<DynamicFieldDependency>();
@@ -71,6 +72,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         formRecord.HasAlternateKey(r => new { r.TenantId, r.Id })
             .HasName("AK_FormRecords_TenantId_Id");
+
+        var receipt = modelBuilder.Entity<FormSaveSubmission>();
+        receipt.ToTable("FormSaveSubmissions");
+        receipt.HasKey(r => new { r.TenantId, r.SubmissionId });
+        receipt.Property(r => r.RequestHash).HasMaxLength(64).IsRequired();
+        receipt.Property(r => r.ResponseJson).IsRequired();
 
         var projectData = modelBuilder.Entity<ProjectRecordData>();
         projectData.ToTable("ProjectRecordData", table =>
