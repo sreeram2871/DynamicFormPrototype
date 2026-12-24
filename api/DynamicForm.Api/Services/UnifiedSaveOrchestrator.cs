@@ -29,6 +29,14 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
             entry.Value is null || entry.Value.Length > 1000))
             return new ObjectResult(new { code = "INVALID_PROJECT_DATA" }) { StatusCode = 422 };
 
+        // Accept only fields declared by the trusted tenant project metadata.
+        var allowedFields = active.Extensions
+            .SelectMany(extension => (extension.DraftFields ?? []).Select(field => field.Key)
+                .Concat(extension.AllowedUpdates ?? []))
+            .ToHashSet(StringComparer.Ordinal);
+        if (request.ProjectData.Keys.Any(key => !allowedFields.Contains(key)))
+            return new ObjectResult(new { code = "PROJECT_FIELD_NOT_ALLOWED" }) { StatusCode = 422 };
+
         var strategy = registry.Resolve(active.ProjectCode);
         if (strategy is null)
             return new ObjectResult(new { code = "PROJECT_STRATEGY_NOT_FOUND" }) { StatusCode = 422 };
@@ -60,7 +68,11 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
         }
         catch
         {
-            await transaction.RollbackAsync(cancellationToken);
+            // If CommitAsync failed, SQL may have committed despite the connection error.
+            // Never treat the outcome as certainly rolled back or delete promoted files.
+            if (attachments is not null) attachments.MarkDatabaseAttempted();
+            try { await transaction.RollbackAsync(cancellationToken); }
+            catch { /* Preserve original failure and uncertain-commit handling. */ }
             throw;
         }
     }
