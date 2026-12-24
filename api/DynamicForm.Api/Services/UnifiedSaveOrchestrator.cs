@@ -24,6 +24,11 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
             active.ContractVersion != request.ProjectContext.ContractVersion)
             return new ObjectResult(new { code = "PROJECT_NOT_ACTIVE", message = "Project does not match the active tenant configuration." }) { StatusCode = 422 };
 
+        if (request.ProjectData.Count > 100 || request.ProjectData.Any(entry =>
+            string.IsNullOrWhiteSpace(entry.Key) || entry.Key.Length > 64 ||
+            entry.Value is null || entry.Value.Length > 1000))
+            return new ObjectResult(new { code = "INVALID_PROJECT_DATA" }) { StatusCode = 422 };
+
         var strategy = registry.Resolve(active.ProjectCode);
         if (strategy is null)
             return new ObjectResult(new { code = "PROJECT_STRATEGY_NOT_FOUND" }) { StatusCode = 422 };
