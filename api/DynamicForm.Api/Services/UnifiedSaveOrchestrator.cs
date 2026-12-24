@@ -13,7 +13,7 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
     public async Task<ActionResult<UnifiedSaveResultDto>> ExecuteAsync(
         int tenantId, UnifiedSaveDto request,
         Func<SaveRecordDto, CancellationToken, Task<ActionResult<FormRecordDto>>> saveCore,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, AttachmentSubmission? attachments = null)
     {
         if (request.SubmissionId == Guid.Empty || request.ProductData is null ||
             request.ProjectContext is null || request.ProjectData is null)
@@ -48,7 +48,9 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
                 await transaction.RollbackAsync(cancellationToken);
                 return new ObjectResult(new { code = "PROJECT_SAVE_REJECTED" }) { StatusCode = 422 };
             }
+            attachments?.MarkDatabaseAttempted();
             await transaction.CommitAsync(cancellationToken);
+            attachments?.Complete();
             return new OkObjectResult(new UnifiedSaveResultDto(true, null, record));
         }
         catch
