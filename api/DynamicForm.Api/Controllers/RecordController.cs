@@ -69,6 +69,24 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         return await SaveCoreAsync(dto, isStatic, null, cancellationToken);
     }
 
+    /// <summary>Returns the saved project values only for the tenant's active project.</summary>
+    [HttpGet("/api/v1/form-records/current/project")]
+    public async Task<IActionResult> GetProjectData(
+        [FromServices] ProjectConfigurationService projects, CancellationToken cancellationToken)
+    {
+        var tenant = HttpContext.GetTenantId();
+        var active = await projects.ResolveAsync(tenant, cancellationToken);
+        if (active is null) return NotFound();
+        var data = await db.ProjectRecordData.AsNoTracking()
+            .Where(p => p.TenantId == tenant && p.ProjectCode == active.ProjectCode)
+            .Join(db.FormRecords.Where(r => r.TenantId == tenant), p => p.FormRecordId, r => r.Id,
+                (p, r) => p.ValuesJson)
+            .SingleOrDefaultAsync(cancellationToken);
+        return data is null ? NotFound() : Ok(new { projectCode = active.ProjectCode,
+            contractVersion = active.ContractVersion,
+            values = JsonSerializer.Deserialize<Dictionary<string, string>>(data) });
+    }
+
     /// <summary>TR-09 unified JSON save; existing Core validation is reused inside one SQL transaction.</summary>
     [HttpPost("/api/v1/form-records/current/with-project")]
     [Consumes("application/json")]
