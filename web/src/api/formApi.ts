@@ -283,3 +283,11 @@ export async function saveUnifiedRecordWithFiles(payload: UnifiedSavePayload, ch
   if (!result.success || !result.record) throw new Error('Unified save did not complete.')
   return result.record
 }
+
+/** Returns the active tenant project's saved draft, if a record exists. */
+export async function getSavedProjectData(): Promise<{ projectCode: string; contractVersion: number; values: Record<string, string> } | null> {
+  const response = await request('/api/gateway/GET_PROJECT_RECORD')
+  if (response.status === 404) return null
+  if (!response.ok) throw await readApiError(response, 'Loading saved project details failed.')
+  return (await response.json()) as { projectCode: string; contractVersion: number; values: Record<string, string> }
+}
