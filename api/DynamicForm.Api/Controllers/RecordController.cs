@@ -80,6 +80,39 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         orchestrator.ExecuteAsync(HttpContext.GetTenantId(), request,
             (payload, ct) => SaveCoreAsync(payload, isStatic, null, ct), cancellationToken);
 
+    /// <summary>Single multipart request for Core, project and staged attachments.</summary>
+    [HttpPost("/api/v1/form-records/current/with-project-and-files")]
+    [Consumes("multipart/form-data")]
+    [DisableFormValueModelBinding]
+    [RequestSizeLimit(LocalFileStorageService.MaxRequestBytes)]
+    public async Task<ActionResult<UnifiedSaveResultDto>> SaveWithProjectAndFiles(
+        [FromServices] MultipartRecordReader reader,
+        [FromServices] UnifiedSaveOrchestrator orchestrator,
+        [FromQuery(Name = "static")] bool isStatic = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (Request.ContentLength > LocalFileStorageService.MaxRequestBytes)
+            return StatusCode(413);
+        try
+        {
+            using var submission = await reader.ReadAsync(Request, HttpContext.GetTenantId(), cancellationToken, unified: true);
+            if (submission.UnifiedPayload is null || !TryValidateModel(submission.UnifiedPayload))
+                return ValidationProblem(ModelState);
+            return await orchestrator.ExecuteAsync(HttpContext.GetTenantId(), submission.UnifiedPayload,
+                (payload, ct) => SaveCoreAsync(payload, isStatic, submission, ct), cancellationToken, submission);
+        }
+        catch (FileStreamValidationException ex) { return Problem(statusCode: ex.StatusCode, title: ex.Message); }
+        catch (InvalidDataException ex) { return Problem(statusCode: 400, title: ex.Message); }
+        catch (JsonException) { return Problem(statusCode: 400, title: "Invalid JSON payload"); }
+        catch (AttachmentStorageException ex)
+        {
+            logger.LogError(ex, "Unified attachment failure for tenant {TenantId}", HttpContext.GetTenantId());
+            return Problem(statusCode: 500, title: "Attachment storage failed");
+        }
+        catch (DbUpdateConcurrencyException) { return Problem(statusCode: 409, title: "Record changed; reload before retrying"); }
+        catch (IOException) when (!cancellationToken.IsCancellationRequested) { return Problem(statusCode: 400, title: "Incomplete multipart request"); }
+    }
+
     [HttpPut("/api/v1/form-records/current/with-files")]
     [Consumes("multipart/form-data")]
     [DisableFormValueModelBinding]
