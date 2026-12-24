@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useProjectExtensions } from './extensions/useProjectExtensions'
 import { ProjectSections } from './extensions/ProjectExtensionsPanel'
 import { extensionsAt } from './extensions/extensionLayout'
-import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles } from './api/formApi'
+import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles, saveUnifiedRecordWithFiles } from './api/formApi'
+import { buildUnifiedSavePayload } from './types/unifiedSave'
 import { DynamicForm } from './components/DynamicForm'
 import { AttachmentPanel } from './components/AttachmentPanel'
 import { buildAttachmentChanges } from './types/attachment'
@@ -366,7 +367,12 @@ function App() {
     try {
       if (extensionMode) await extensions.beforeSave(valuesRef.current)
       const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config, gridValuesRef.current)
-      const saved = await saveRecordWithFiles(payload, buildAttachmentChanges(pendingAttachments, removedAttachments), pendingAttachments, isStatic)
+      const projectSnapshot = extensionMode ? extensions.getProjectSaveData() : null
+      const changes = buildAttachmentChanges(pendingAttachments, removedAttachments)
+      const saved = projectSnapshot
+        ? await saveUnifiedRecordWithFiles(
+            buildUnifiedSavePayload(crypto.randomUUID(), payload, projectSnapshot), changes, pendingAttachments, isStatic)
+        : await saveRecordWithFiles(payload, changes, pendingAttachments, isStatic)
       setSavedAttachments(saved.attachments ?? [])
       setPendingAttachments([])
       setRemovedAttachments([])
