@@ -7,6 +7,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 {
     public DbSet<FormAttachment> FormAttachments => Set<FormAttachment>();
     public DbSet<FormRecord> FormRecords => Set<FormRecord>();
+    public DbSet<ProjectRecordData> ProjectRecordData => Set<ProjectRecordData>();
     public DbSet<DynamicFieldDefinition> DynamicFieldDefinitions => Set<DynamicFieldDefinition>();
     public DbSet<DynamicFieldValue> DynamicFieldValues => Set<DynamicFieldValue>();
     public DbSet<DynamicFieldDependency> DynamicFieldDependencies => Set<DynamicFieldDependency>();
@@ -70,6 +71,17 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
         formRecord.HasAlternateKey(r => new { r.TenantId, r.Id })
             .HasName("AK_FormRecords_TenantId_Id");
+
+        var projectData = modelBuilder.Entity<ProjectRecordData>();
+        projectData.ToTable("ProjectRecordData", table =>
+            table.HasCheckConstraint("CK_ProjectRecordData_ValuesJson", "ISJSON([ValuesJson]) = 1"));
+        projectData.Property(p => p.ProjectCode).HasMaxLength(64).IsRequired();
+        projectData.Property(p => p.ValuesJson).IsRequired();
+        projectData.HasIndex(p => new { p.TenantId, p.FormRecordId, p.ProjectCode }).IsUnique();
+        projectData.HasOne<FormRecord>().WithMany()
+            .HasForeignKey(p => new { p.TenantId, p.FormRecordId })
+            .HasPrincipalKey(r => new { r.TenantId, r.Id })
+            .OnDelete(DeleteBehavior.Cascade);
 
         var attachment = modelBuilder.Entity<FormAttachment>();
         attachment.HasOne<FormRecord>().WithMany(r => r.Attachments)
