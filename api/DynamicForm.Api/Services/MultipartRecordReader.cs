@@ -11,7 +11,7 @@ public sealed class MultipartRecordReader(LocalFileStorageService storage)
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
     private const int MaxJsonBytes = 512 * 1024;
 
-    public async Task<AttachmentSubmission> ReadAsync(HttpRequest request, int tenant, CancellationToken ct)
+    public async Task<AttachmentSubmission> ReadAsync(HttpRequest request, int tenant, CancellationToken ct, bool unified = false)
     {
         var submission = new AttachmentSubmission(storage);
         try
@@ -23,7 +23,13 @@ public sealed class MultipartRecordReader(LocalFileStorageService storage)
             if (string.IsNullOrWhiteSpace(boundary) || boundary.Length > 128) throw new InvalidDataException("Invalid boundary.");
             var reader = new MultipartReader(boundary, request.Body);
             var payload = await reader.ReadNextSectionAsync(ct) ?? throw new InvalidDataException("Missing payload.");
-            submission.Payload = await ReadJsonAsync<SaveRecordDto>(payload, "payload", ct);
+            if (unified)
+            {
+                submission.UnifiedPayload = await ReadJsonAsync<UnifiedSaveDto>(payload, "payload", ct);
+                submission.Payload = submission.UnifiedPayload.ProductData;
+                if (submission.Payload is null) throw new InvalidDataException("Missing Core payload.");
+            }
+            else submission.Payload = await ReadJsonAsync<SaveRecordDto>(payload, "payload", ct);
             var changes = await reader.ReadNextSectionAsync(ct) ?? throw new InvalidDataException("Missing attachment changes.");
             submission.Changes = await ReadJsonAsync<AttachmentChanges>(changes, "attachmentChanges", ct);
             var operations = submission.Changes;
