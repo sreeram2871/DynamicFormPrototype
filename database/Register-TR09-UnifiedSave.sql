@@ -25,3 +25,13 @@ WHERE NOT EXISTS (
       AND mapping.ApiCode = 'FORM_SAVE_WITH_PROJECT_AND_FILES'
       AND mapping.HttpMethod = 'POST'
 );
+
+-- Read project-specific values for editing an existing tenant record.
+INSERT dbo.ApiMaster(TenantId, ApiCode, HttpMethod, TargetUrl, IsActive)
+SELECT DISTINCT TenantId, 'GET_PROJECT_RECORD', 'GET',
+       'http://localhost:5196/api/v1/form-records/current/project', 1
+FROM dbo.ApiMaster existing
+WHERE NOT EXISTS (
+ SELECT 1 FROM dbo.ApiMaster m WHERE m.TenantId=existing.TenantId
+ AND m.ApiCode='GET_PROJECT_RECORD' AND m.HttpMethod='GET'
+);
