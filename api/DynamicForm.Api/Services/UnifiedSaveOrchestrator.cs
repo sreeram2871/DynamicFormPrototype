@@ -32,12 +32,15 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
         try
         {
             var core = await saveCore(request.ProductData, cancellationToken);
-            if (core.Result is not ObjectResult { StatusCode: 200 or 201 } success || success.Value is not FormRecordDto record)
+            if (core.Result is not ObjectResult { StatusCode: 200 or 201 } success || success.Value is not FormRecordDto)
             {
                 await transaction.RollbackAsync(cancellationToken);
-                return new ObjectResult(new { code = "CORE_SAVE_REJECTED", message = "Core validation or persistence failed." }) { StatusCode = 422 };
+                return core.Result is ObjectResult failure
+                    ? new ObjectResult(failure.Value) { StatusCode = failure.StatusCode ?? 422 }
+                    : new ObjectResult(new { code = "CORE_SAVE_REJECTED" }) { StatusCode = 422 };
             }
 
+            var record = (FormRecordDto)((ObjectResult)core.Result!).Value!;
             var formId = await db.FormRecords.Where(r => r.TenantId == tenantId)
                 .Select(r => r.Id).SingleAsync(cancellationToken);
             if (!await strategy.SaveAsync(db, tenantId, formId, request.ProjectData, cancellationToken))
