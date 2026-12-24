@@ -12,6 +12,11 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddScoped<LocalFileStorageService>();
 builder.Services.AddScoped<MultipartRecordReader>();
+builder.Services.AddScoped<ProjectConfigurationService>();
+builder.Services.AddScoped<IProjectSaveStrategy, PngProjectSaveStrategy>();
+builder.Services.AddScoped<IProjectSaveStrategy, CustomerBProjectSaveStrategy>();
+builder.Services.AddScoped<ProjectSaveStrategyRegistry>();
+builder.Services.AddScoped<UnifiedSaveOrchestrator>();
 builder.Services.AddScoped<DynamicForm.Api.Filters.FileUploadRequestLimitFilter>();
 builder.Services.AddScoped<IFileStreamService, FileStreamService>();
 builder.Services.AddOptions<FileStreamingOptions>()
