@@ -88,6 +88,7 @@ function App() {
   const [config, setConfig] = useState<FormConfig | null>(null)
   const [values, setValues] = useState<FormValues>({})
   const extensions = useProjectExtensions(extensionMode, !!config, values)
+  const unifiedAttemptRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const [activePage, setActivePage] = useState('')
   const pages = extensionsAt(extensions.project, 'navigation')
   const selectedPage = pages.find(page => page.code === activePage)
@@ -369,10 +370,17 @@ function App() {
       const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config, gridValuesRef.current)
       const projectSnapshot = extensionMode ? extensions.getProjectSaveData() : null
       const changes = buildAttachmentChanges(pendingAttachments, removedAttachments)
+      // Reuse the submission ID only for an unchanged retry after a transport failure.
+      const fingerprint = JSON.stringify({ payload, projectSnapshot, changes,
+        files: pendingAttachments.map(item => ({ clientId: item.clientId, name: item.file.name,
+          size: item.file.size, lastModified: item.file.lastModified })) })
+      if (projectSnapshot && unifiedAttemptRef.current?.fingerprint !== fingerprint)
+        unifiedAttemptRef.current = { fingerprint, id: crypto.randomUUID() }
       const saved = projectSnapshot
         ? await saveUnifiedRecordWithFiles(
-            buildUnifiedSavePayload(crypto.randomUUID(), payload, projectSnapshot), changes, pendingAttachments, isStatic)
+            buildUnifiedSavePayload(unifiedAttemptRef.current!.id, payload, projectSnapshot), changes, pendingAttachments, isStatic)
         : await saveRecordWithFiles(payload, changes, pendingAttachments, isStatic)
+      unifiedAttemptRef.current = null
       setSavedAttachments(saved.attachments ?? [])
       setPendingAttachments([])
       setRemovedAttachments([])
