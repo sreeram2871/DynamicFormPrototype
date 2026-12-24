@@ -1,4 +1,8 @@
 using System.Data;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using DynamicForm.Api.Models;
 using DynamicForm.Api.Data;
 using DynamicForm.Api.Dtos;
 using Microsoft.AspNetCore.Mvc;
@@ -41,9 +45,33 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
         if (strategy is null)
             return new ObjectResult(new { code = "PROJECT_STRATEGY_NOT_FOUND" }) { StatusCode = 422 };
 
+        // Include attachment operations and staged file metadata in the retry fingerprint.
+        // File contents are not hashed: callers must not reuse an ID for different bytes.
+        var fingerprint = JsonSerializer.Serialize(new
+        {
+            request.ProductData, request.ProjectData, request.ProjectContext,
+            AttachmentChanges = attachments?.Changes,
+            Files = attachments?.Files.OrderBy(f => f.Key)
+                .Select(f => new { f.Key, f.Value.OriginalFileName, f.Value.FileSizeBytes, f.Value.ContentType })
+                .ToArray()
+        });
+        var requestHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fingerprint)));
+        bool commitStarted = false;
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
         try
         {
+            var previous = await db.FormSaveSubmissions.AsNoTracking().SingleOrDefaultAsync(
+                r => r.TenantId == tenantId && r.SubmissionId == request.SubmissionId, cancellationToken);
+            if (previous is not null)
+            {
+                if (!string.Equals(previous.RequestHash, requestHash, StringComparison.Ordinal))
+                    return new ConflictObjectResult(new { code = "SUBMISSION_ID_REUSED" });
+                var saved = JsonSerializer.Deserialize<UnifiedSaveResultDto>(previous.ResponseJson);
+                return saved is null
+                    ? new ObjectResult(new { code = "INVALID_SAVED_RECEIPT" }) { StatusCode = 500 }
+                    : new OkObjectResult(saved);
+            }
+
             var core = await saveCore(request.ProductData, cancellationToken);
             if (core.Result is not ObjectResult { StatusCode: 200 or 201 } success || success.Value is not FormRecordDto)
             {
@@ -61,16 +89,26 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
                 await transaction.RollbackAsync(cancellationToken);
                 return new ObjectResult(new { code = "PROJECT_SAVE_REJECTED" }) { StatusCode = 422 };
             }
+            var result = new UnifiedSaveResultDto(true, null, record);
+            db.FormSaveSubmissions.Add(new FormSaveSubmission
+            {
+                TenantId = tenantId,
+                SubmissionId = request.SubmissionId,
+                RequestHash = requestHash,
+                ResponseJson = JsonSerializer.Serialize(result)
+            });
+            await db.SaveChangesAsync(cancellationToken);
+            commitStarted = true;
             attachments?.MarkDatabaseAttempted();
             await transaction.CommitAsync(cancellationToken);
             attachments?.Complete();
-            return new OkObjectResult(new UnifiedSaveResultDto(true, null, record));
+            return new OkObjectResult(result);
         }
         catch
         {
             // If CommitAsync failed, SQL may have committed despite the connection error.
             // Never treat the outcome as certainly rolled back or delete promoted files.
-            if (attachments is not null) attachments.MarkDatabaseAttempted();
+            if (commitStarted && attachments is not null) attachments.MarkDatabaseAttempted();
             try { await transaction.RollbackAsync(cancellationToken); }
             catch { /* Preserve original failure and uncertain-commit handling. */ }
             throw;
