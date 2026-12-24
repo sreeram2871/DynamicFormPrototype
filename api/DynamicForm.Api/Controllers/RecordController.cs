@@ -69,6 +69,17 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         return await SaveCoreAsync(dto, isStatic, null, cancellationToken);
     }
 
+    /// <summary>TR-09 unified JSON save; existing Core validation is reused inside one SQL transaction.</summary>
+    [HttpPost("/api/v1/form-records/current/with-project")]
+    [Consumes("application/json")]
+    public Task<ActionResult<UnifiedSaveResultDto>> SaveWithProject(
+        [FromBody] UnifiedSaveDto request,
+        [FromServices] UnifiedSaveOrchestrator orchestrator,
+        [FromQuery(Name = "static")] bool isStatic = true,
+        CancellationToken cancellationToken = default) =>
+        orchestrator.ExecuteAsync(HttpContext.GetTenantId(), request,
+            (payload, ct) => SaveCoreAsync(payload, isStatic, null, ct), cancellationToken);
+
     [HttpPut("/api/v1/form-records/current/with-files")]
     [Consumes("multipart/form-data")]
     [DisableFormValueModelBinding]
