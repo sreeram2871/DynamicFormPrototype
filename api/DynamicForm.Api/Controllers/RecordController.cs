@@ -295,11 +295,8 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             }
         }
 
-        dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
-        ComponentPersistence.Apply(record, dto.Components, db);
-        GridPersistence.Apply(record, dto.Grids, db);
-        submission?.Apply(record, db);
-        await db.SaveChangesAsync(cancellationToken);
+        await CoreRecordPersistence.ApplyAndSaveAsync(db, record, dto, tenantId,
+            applicableDefinitions, isStatic, submission, cancellationToken);
         logger.LogInformation(
             "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",
             record.Id, tenantId, isStatic ? "static" : "dynamic");
