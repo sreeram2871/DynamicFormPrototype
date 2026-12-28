@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { getProjectConfig, getPrototypeTenantId } from '../api/formApi'
-import type { EventType, ProjectConfig } from './contracts'
+import { getProjectConfig, getPrototypeTenantId, getSavedProjectData } from '../api/formApi'
+import type { EventType, ProjectConfig, ProjectSaveData } from './contracts'
 import { resolveProject } from './metadata'
 import { buildContext } from './ContextBuilder'
 import { executeMethod } from './MethodExecutor'
@@ -122,8 +122,14 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
         try {
           if (initializedDraftProject.current !== project) {
             const initial = createDraft(project,latest.current)
-            draftRef.current = initial
-            setDraft(initial)
+            const saved = await getSavedProjectData()
+            if (!active) return
+            if (saved && (saved.projectCode !== project.projectCode || saved.contractVersion !== project.contractVersion))
+              throw new Error('Saved project data does not match active configuration.')
+            const restored = saved ? Object.fromEntries(Object.entries(saved.values).filter(([key, value]) =>
+              Object.hasOwn(initial, key) && typeof value === 'string' && value.length <= 1000)) : {}
+            draftRef.current = { ...initial, ...restored }
+            setDraft(draftRef.current)
             initializedDraftProject.current = project
             setDraftReady(true)
           }
@@ -153,6 +159,18 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
     bus.publish('form:valuesChanged',{fieldKey:key,previousValue:previous,currentValue:value})
     if (ready) void dispatch(project,'onChange',core,key,previous,value)
   }
+  /** Returns a detached snapshot of metadata-owned project fields after Remote validation. */
+  function getProjectSaveData(): ProjectSaveData | null {
+    if (!enabled || !project) return null
+    if (!ready || !draftReady || busyRef.current || methodError || startupError || reloadRequired)
+      throw new Error('Project details are not ready to save.')
+    return {
+      projectCode: project.projectCode,
+      contractVersion: project.contractVersion,
+      values: { ...draftRef.current },
+    }
+  }
+
   async function beforeSave(core: Record<string,string>) {
     if (!enabled) return
     if (!ready || busyRef.current) throw new Error('Please wait until the form is ready.')
@@ -169,7 +187,7 @@ export function useProjectExtensions(enabled: boolean, formReady: boolean, value
         throw new Error(Object.values(result.validationErrors ?? {}).join(' ') || result.message || 'Additional validation failed.')
     }
   }
-  return {project,ready,draftReady,startupError,error,methodError,reloadRequired,draft,busy,eventMessage,bus,changeDraft,beforeSave,
+  return {project,ready,draftReady,startupError,error,methodError,reloadRequired,draft,busy,eventMessage,bus,changeDraft,beforeSave,getProjectSaveData,
     retryConfiguration() {
       if (reloadRequired) { if (window.confirm('Reload and discard unsaved changes?')) window.location.reload() }
       else setAttempt(n => n+1)

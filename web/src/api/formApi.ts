@@ -1,4 +1,5 @@
 import type { AttachmentChanges, PendingAttachment } from '../types/attachment'
+import type { UnifiedSavePayload } from '../types/unifiedSave'
 import type { FileUploadResult, UploadMode } from '../types/fileUpload'
 import type {
   ApiConfiguration,
@@ -268,3 +269,25 @@ export function getProjectConfig(): Promise<unknown> {
 }
 
 export function getPrototypeTenantId(): number { return Number(resolvePrototypeTenant(TENANT_ID)) }
+
+/** TR-09: one multipart gateway call for Core, project and attachment changes. */
+export async function saveUnifiedRecordWithFiles(payload: UnifiedSavePayload, changes: AttachmentChanges,
+  files: PendingAttachment[], isStatic: boolean): Promise<FormRecord> {
+  const body = new FormData()
+  body.append('payload', JSON.stringify(payload))
+  body.append('attachmentChanges', JSON.stringify(changes))
+  for (const item of files) body.append(`files[${item.clientId}]`, item.file, item.file.name)
+  const result = await requestJson<{ success: boolean; record: FormRecord }>(
+    `/api/gateway/FORM_SAVE_WITH_PROJECT_AND_FILES?static=${isStatic}`,
+    'Saving Core and project details failed.', { method: 'POST', body })
+  if (!result.success || !result.record) throw new Error('Unified save did not complete.')
+  return result.record
+}
+
+/** Returns the active tenant project's saved draft, if a record exists. */
+export async function getSavedProjectData(): Promise<{ projectCode: string; contractVersion: number; values: Record<string, string> } | null> {
+  const response = await request('/api/gateway/GET_PROJECT_RECORD')
+  if (response.status === 404) return null
+  if (!response.ok) throw await readApiError(response, 'Loading saved project details failed.')
+  return (await response.json()) as { projectCode: string; contractVersion: number; values: Record<string, string> }
+}

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { useProjectExtensions } from './extensions/useProjectExtensions'
 import { ProjectSections } from './extensions/ProjectExtensionsPanel'
 import { extensionsAt } from './extensions/extensionLayout'
-import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles } from './api/formApi'
+import { ApiError, executeConfiguredApi, getConfig, getDependentFields, getRecord, saveRecordWithFiles, saveUnifiedRecordWithFiles } from './api/formApi'
+import { buildUnifiedSavePayload } from './types/unifiedSave'
 import { DynamicForm } from './components/DynamicForm'
 import { AttachmentPanel } from './components/AttachmentPanel'
 import { buildAttachmentChanges } from './types/attachment'
@@ -87,6 +88,7 @@ function App() {
   const [config, setConfig] = useState<FormConfig | null>(null)
   const [values, setValues] = useState<FormValues>({})
   const extensions = useProjectExtensions(extensionMode, !!config, values)
+  const unifiedAttemptRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const [activePage, setActivePage] = useState('')
   const pages = extensionsAt(extensions.project, 'navigation')
   const selectedPage = pages.find(page => page.code === activePage)
@@ -366,7 +368,19 @@ function App() {
     try {
       if (extensionMode) await extensions.beforeSave(valuesRef.current)
       const payload = toSavePayload(valuesRef.current, isStatic ? [] : visibleDynamicFields, config, gridValuesRef.current)
-      const saved = await saveRecordWithFiles(payload, buildAttachmentChanges(pendingAttachments, removedAttachments), pendingAttachments, isStatic)
+      const projectSnapshot = extensionMode ? extensions.getProjectSaveData() : null
+      const changes = buildAttachmentChanges(pendingAttachments, removedAttachments)
+      // Reuse the submission ID only for an unchanged retry after a transport failure.
+      const fingerprint = JSON.stringify({ payload, projectSnapshot, changes,
+        files: pendingAttachments.map(item => ({ clientId: item.clientId, name: item.file.name,
+          size: item.file.size, lastModified: item.file.lastModified })) })
+      if (projectSnapshot && unifiedAttemptRef.current?.fingerprint !== fingerprint)
+        unifiedAttemptRef.current = { fingerprint, id: crypto.randomUUID() }
+      const saved = projectSnapshot
+        ? await saveUnifiedRecordWithFiles(
+            buildUnifiedSavePayload(unifiedAttemptRef.current!.id, payload, projectSnapshot), changes, pendingAttachments, isStatic)
+        : await saveRecordWithFiles(payload, changes, pendingAttachments, isStatic)
+      unifiedAttemptRef.current = null
       setSavedAttachments(saved.attachments ?? [])
       setPendingAttachments([])
       setRemovedAttachments([])

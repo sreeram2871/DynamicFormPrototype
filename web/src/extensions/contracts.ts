@@ -24,3 +24,10 @@ export interface ProjectConfig extends RemoteDefinition {
   contractVersion: number
   extensions: ExtensionDefinition[]
 }
+
+/** TR-09 Phase 03: detached, metadata-owned values collected by Core before submission. */
+export interface ProjectSaveData {
+  projectCode: string
+  contractVersion: number
+  values: Record<string, string>
+}

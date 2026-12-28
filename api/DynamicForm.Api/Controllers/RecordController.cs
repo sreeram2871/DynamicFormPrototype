@@ -69,6 +69,68 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
         return await SaveCoreAsync(dto, isStatic, null, cancellationToken);
     }
 
+    /// <summary>Returns the saved project values only for the tenant's active project.</summary>
+    [HttpGet("/api/v1/form-records/current/project")]
+    public async Task<IActionResult> GetProjectData(
+        [FromServices] ProjectConfigurationService projects, CancellationToken cancellationToken)
+    {
+        var tenant = HttpContext.GetTenantId();
+        var active = await projects.ResolveAsync(tenant, cancellationToken);
+        if (active is null) return NotFound();
+        var data = await db.ProjectRecordData.AsNoTracking()
+            .Where(p => p.TenantId == tenant && p.ProjectCode == active.ProjectCode)
+            .Join(db.FormRecords.Where(r => r.TenantId == tenant), p => p.FormRecordId, r => r.Id,
+                (p, r) => p.ValuesJson)
+            .SingleOrDefaultAsync(cancellationToken);
+        return data is null ? NotFound() : Ok(new { projectCode = active.ProjectCode,
+            contractVersion = active.ContractVersion,
+            values = JsonSerializer.Deserialize<Dictionary<string, string>>(data) });
+    }
+
+    /// <summary>TR-09 unified JSON save; existing Core validation is reused inside one SQL transaction.</summary>
+    [HttpPost("/api/v1/form-records/current/with-project")]
+    [Consumes("application/json")]
+    public Task<ActionResult<UnifiedSaveResultDto>> SaveWithProject(
+        [FromBody] UnifiedSaveDto request,
+        [FromServices] UnifiedSaveOrchestrator orchestrator,
+        [FromQuery(Name = "static")] bool isStatic = true,
+        CancellationToken cancellationToken = default) =>
+        orchestrator.ExecuteAsync(HttpContext.GetTenantId(), request,
+            (payload, ct) => SaveCoreAsync(payload, isStatic, null, ct), cancellationToken);
+
+    /// <summary>Single multipart request for Core, project and staged attachments.</summary>
+    [HttpPost("/api/v1/form-records/current/with-project-and-files")]
+    [Consumes("multipart/form-data")]
+    [DisableFormValueModelBinding]
+    [RequestSizeLimit(LocalFileStorageService.MaxRequestBytes)]
+    public async Task<ActionResult<UnifiedSaveResultDto>> SaveWithProjectAndFiles(
+        [FromServices] MultipartRecordReader reader,
+        [FromServices] UnifiedSaveOrchestrator orchestrator,
+        [FromQuery(Name = "static")] bool isStatic = true,
+        CancellationToken cancellationToken = default)
+    {
+        if (Request.ContentLength > LocalFileStorageService.MaxRequestBytes)
+            return StatusCode(413);
+        try
+        {
+            using var submission = await reader.ReadAsync(Request, HttpContext.GetTenantId(), cancellationToken, unified: true);
+            if (submission.UnifiedPayload is null || !TryValidateModel(submission.UnifiedPayload))
+                return ValidationProblem(ModelState);
+            return await orchestrator.ExecuteAsync(HttpContext.GetTenantId(), submission.UnifiedPayload,
+                (payload, ct) => SaveCoreAsync(payload, isStatic, submission, ct), cancellationToken, submission);
+        }
+        catch (FileStreamValidationException ex) { return Problem(statusCode: ex.StatusCode, title: ex.Message); }
+        catch (InvalidDataException ex) { return Problem(statusCode: 400, title: ex.Message); }
+        catch (JsonException) { return Problem(statusCode: 400, title: "Invalid JSON payload"); }
+        catch (AttachmentStorageException ex)
+        {
+            logger.LogError(ex, "Unified attachment failure for tenant {TenantId}", HttpContext.GetTenantId());
+            return Problem(statusCode: 500, title: "Attachment storage failed");
+        }
+        catch (DbUpdateConcurrencyException) { return Problem(statusCode: 409, title: "Record changed; reload before retrying"); }
+        catch (IOException) when (!cancellationToken.IsCancellationRequested) { return Problem(statusCode: 400, title: "Incomplete multipart request"); }
+    }
+
     [HttpPut("/api/v1/form-records/current/with-files")]
     [Consumes("multipart/form-data")]
     [DisableFormValueModelBinding]
@@ -295,11 +357,8 @@ public sealed class RecordController(AppDbContext db, ILogger<RecordController> 
             }
         }
 
-        dto.ApplyTo(record, tenantId, applicableDefinitions, includeDynamicFields: !isStatic);
-        ComponentPersistence.Apply(record, dto.Components, db);
-        GridPersistence.Apply(record, dto.Grids, db);
-        submission?.Apply(record, db);
-        await db.SaveChangesAsync(cancellationToken);
+        await CoreRecordPersistence.ApplyAndSaveAsync(db, record, dto, tenantId,
+            applicableDefinitions, isStatic, submission, cancellationToken);
         logger.LogInformation(
             "Saved form record {FormRecordId} for tenant {TenantId} in {Mode} mode.",
             record.Id, tenantId, isStatic ? "static" : "dynamic");

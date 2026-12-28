@@ -7,6 +7,7 @@ namespace DynamicForm.Api.Services;
 public sealed class AttachmentSubmission(LocalFileStorageService storage) : IDisposable
 {
     public SaveRecordDto Payload { get; set; } = null!;
+    public UnifiedSaveDto? UnifiedPayload { get; set; }
     public AttachmentChanges Changes { get; set; } = null!;
     public Dictionary<string, FormAttachment> Files { get; } = new(StringComparer.Ordinal);
     private readonly List<string> obsolete = [];
