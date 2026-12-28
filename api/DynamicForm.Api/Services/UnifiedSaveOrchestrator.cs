@@ -89,7 +89,16 @@ public sealed class UnifiedSaveOrchestrator(AppDbContext db, ProjectSaveStrategy
                 await transaction.RollbackAsync(cancellationToken);
                 return new ObjectResult(new { code = "PROJECT_SAVE_REJECTED" }) { StatusCode = 422 };
             }
-            var result = new UnifiedSaveResultDto(true, null, record);
+            // Read the project data persisted by the selected strategy, not the unverified request copy.
+            // This is inside the same SQL transaction, so the response and retry receipt match the save.
+            var persistedJson = await db.ProjectRecordData.AsNoTracking()
+                .Where(p => p.TenantId == tenantId && p.FormRecordId == formId &&
+                    p.ProjectCode == active.ProjectCode)
+                .Select(p => p.ValuesJson)
+                .SingleAsync(cancellationToken);
+            var persistedProjectData = JsonSerializer.Deserialize<Dictionary<string, string>>(persistedJson)
+                ?? throw new JsonException("Saved project data is empty.");
+            var result = new UnifiedSaveResultDto(true, null, record, persistedProjectData);
             db.FormSaveSubmissions.Add(new FormSaveSubmission
             {
                 TenantId = tenantId,
