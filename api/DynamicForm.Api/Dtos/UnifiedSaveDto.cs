@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace DynamicForm.Api.Dtos;
 
-/// <summary>TR-09 unified contract; not yet exposed by a controller until orchestration is implemented.</summary>
+/// <summary>TR-09 unified request and response contracts.</summary>
 public sealed record ProjectSaveContextDto(
     [Required, RegularExpression("^[A-Za-z][A-Za-z0-9_-]{0,63}$")] string ProjectCode,
     [Range(1, 1)] int ContractVersion);
@@ -16,4 +16,5 @@ public sealed record UnifiedSaveDto(
 public sealed record UnifiedSaveResultDto(
     bool Success,
     string? ErrorCode,
-    FormRecordDto? Record);
+    FormRecordDto? Record,
+    Dictionary<string, string>? ProjectData = null);
